@@ -90,11 +90,11 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-5 dark:border-slate-800">
-        <img src="/images/nexelt-logo-normal.svg" alt="Nexelt" className="h-8 w-auto" />
-        <div>
-          <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">Nexelt Website Manager Agent</p>
-          <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-400">Maintenance OS</p>
+      <div className="flex h-16 items-center gap-3 border-b border-slate-200 px-4 dark:border-slate-800">
+        <div className="rounded-xl p-1.5 bg-brand-500/10 border border-brand-500/20">            <img src="/images/nexelt-logo-normal.png" alt="Nexelt" className="h-7 w-7 object-contain shrink-0" />          </div>
+        <div className="min-w-0">
+          <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">Nexelt Website Manager Agent</p>
+          <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-400 truncate">Maintenance OS</p>
         </div>
         <button
           onClick={() => setMobileOpen(false)}
@@ -183,7 +183,7 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
           </button>
 
           <div className="flex min-w-0 items-center gap-2 text-sm">
-            <img src="/images/nexelt-logo-normal.svg" alt="Nexelt" className="hidden h-8 w-auto sm:inline" />
+            <img src="/images/nexelt-logo-normal.png" alt="Nexelt" className="hidden h-7 w-7 object-contain shrink-0 sm:inline" />
             <span className="hidden text-slate-300 sm:inline">/</span>
             <span className="truncate font-medium text-slate-700 dark:text-slate-200">{section}</span>
           </div>
@@ -218,3 +218,8 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
 export function ScoreDot({ score }: { score?: number | null }) {
   return <span className={cn("text-xs font-semibold", healthColor(score))}>{score ?? "—"}</span>;
 }
+
+
+
+
+

@@ -183,4 +183,5 @@ function nexelt-website-manager-agent_monitor_status() {
 
 	$response = apply_filters( 'nexelt-website-manager-agent_monitor_status', $response );
 
-	return new WP_REST_Response( $response, 2
+	return new WP_REST_Response( $response, 200 );
+}
