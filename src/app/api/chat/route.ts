@@ -96,7 +96,7 @@ async function answerDeterministic(question: string): Promise<string | null> {
 
   if (includesAny(q, ["security findings for", "security findings", "security issues"])) {
     const match = await prisma.website.findFirst({
-      where: { name: { contains: question.replace(/.*for/i, "").trim().slice(0, 60), mode: "insensitive" } },
+      where: { name: { contains: question.replace(/.*for/i, "").trim().slice(0, 60) } },
       select: { id: true, name: true },
     }).catch(() => null);
     if (match) {

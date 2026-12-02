@@ -17,10 +17,10 @@ export async function GET(request: Request) {
       ...(search
         ? {
             OR: [
-              { website: { name: { contains: search, mode: "insensitive" as const } } },
-              { website: { url: { contains: search, mode: "insensitive" as const } } },
-              { website: { clientName: { contains: search, mode: "insensitive" as const } } },
-              { id: { contains: search, mode: "insensitive" as const } },
+              { website: { name: { contains: search } } },
+              { website: { url: { contains: search } } },
+              { website: { clientName: { contains: search } } },
+              { id: { contains: search } },
             ],
           }
         : {}),

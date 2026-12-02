@@ -25,10 +25,10 @@ export async function GET(request: Request) {
     const where: Prisma.WebsiteWhereInput = {};
     if (search) {
       where.OR = [
-        { name: { contains: search, mode: "insensitive" } },
-        { url: { contains: search, mode: "insensitive" } },
-        { clientName: { contains: search, mode: "insensitive" } },
-        { hostingProvider: { contains: search, mode: "insensitive" } },
+        { name: { contains: search } },
+        { url: { contains: search } },
+        { clientName: { contains: search } },
+        { hostingProvider: { contains: search } },
       ];
     }
     if (status && status !== "ALL") where.status = status as never;

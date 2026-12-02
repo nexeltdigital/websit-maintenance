@@ -61,7 +61,7 @@ type Website = {
   monitoringEnabled: boolean;
   healthScore: number | null;
   notes: string | null;
-  tags: string[];
+  tags: unknown;
   lastScanAt: string | null;
   nextScanAt: string | null;
   lastScanStatus: string | null;
@@ -146,7 +146,7 @@ function formFromWebsite(website: Website): FormState {
     frequency: website.frequency,
     assignedDeveloperId: website.assignedDeveloperId ?? "",
     notes: website.notes ?? "",
-    tags: website.tags.join(", "),
+    tags: Array.isArray(website.tags) ? (website.tags as string[]).join(", ") : "",
     authorized: website.authorized,
     monitoringEnabled: website.monitoringEnabled,
   };

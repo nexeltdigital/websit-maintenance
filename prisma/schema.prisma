@@ -6,7 +6,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
@@ -163,7 +163,7 @@ model Website {
   monitoringEnabled   Boolean       @default(true)
   healthScore         Int?
   notes               String?
-  tags                String[]      @default([])
+  tags                Json          @default(dbgenerated("(JSON_ARRAY())"))
 
   lastScanAt          DateTime?
   nextScanAt          DateTime?
@@ -178,9 +178,9 @@ model Website {
   // Intelligence / baseline
   baseline            Json?
   baselineUpdatedAt   DateTime?
-  scanExclusions      String[]  @default([])
-  acceptedIssueKeys   String[]  @default([])
-  importantPages      String[]  @default([])
+  scanExclusions      Json          @default(dbgenerated("(JSON_ARRAY())"))
+  acceptedIssueKeys   Json          @default(dbgenerated("(JSON_ARRAY())"))
+  importantPages      Json          @default(dbgenerated("(JSON_ARRAY())"))
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -15,9 +15,9 @@ export async function GET(request: Request) {
       ...(search
         ? {
             OR: [
-              { entity: { contains: search, mode: "insensitive" as const } },
-              { action: { contains: search, mode: "insensitive" as const } },
-              { user: { email: { contains: search, mode: "insensitive" as const } } },
+              { entity: { contains: search } },
+              { action: { contains: search } },
+              { user: { email: { contains: search } } },
             ],
           }
         : {}),

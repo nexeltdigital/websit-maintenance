@@ -130,7 +130,7 @@ type Website = {
   monitoringEnabled: boolean;
   healthScore: number | null;
   notes: string | null;
-  tags: string[];
+  tags: unknown;
   lastScanAt: string | null;
   nextScanAt: string | null;
   lastScanStatus: string | null;
@@ -386,8 +386,8 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5 border-t border-slate-200 px-5 py-3 dark:border-slate-800">
-            {website.tags.length > 0 ? website.tags.map((tag) => (
-              <Badge key={tag} className="border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">{tag}</Badge>
+            {Array.isArray(website.tags) && website.tags.length > 0 ? (website.tags as string[]).map((tag) => (
+              <Badge key={String(tag)} className="border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">{String(tag)}</Badge>
             )) : <span className="text-[10px] text-slate-400">No tags</span>}
           </div>
           {latest?.screenshotPath ? (

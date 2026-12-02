@@ -30,11 +30,11 @@ export async function GET(request: Request) {
     if (reviewStatus && reviewStatus !== "ALL") where.reviewStatus = reviewStatus as never;
     if (search) {
       where.OR = [
-        { title: { contains: search, mode: "insensitive" } },
-        { description: { contains: search, mode: "insensitive" } },
-        { affectedUrl: { contains: search, mode: "insensitive" } },
-        { website: { name: { contains: search, mode: "insensitive" } } },
-        { website: { clientName: { contains: search, mode: "insensitive" } } },
+        { title: { contains: search } },
+        { description: { contains: search } },
+        { affectedUrl: { contains: search } },
+        { website: { name: { contains: search } } },
+        { website: { clientName: { contains: search } } },
       ];
     }
 
