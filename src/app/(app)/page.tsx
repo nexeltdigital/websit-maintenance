@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Globe2,
@@ -18,6 +18,9 @@ import {
   Clock,
   ChevronRight,
   ServerCrash,
+  MessageSquare,
+  Send,
+  Bot,
 } from "lucide-react";
 import {
   Area,
@@ -38,7 +41,7 @@ import {
 } from "recharts";
 import { api, errorMessage } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
-import { Button, Card, CardHeader, HealthRing, Skeleton, EmptyState, Badge } from "@/components/ui/primitives";
+import { Button, Card, CardHeader, HealthRing, Skeleton, EmptyState, Badge, Input } from "@/components/ui/primitives";
 import { PageHeader } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { cn, formatDateTime, relativeTime, severityColor, statusColor, technologyLabel } from "@/lib/utils";
@@ -59,6 +62,9 @@ type Dashboard = {
     lastScanAt: string | null;
     websitesNeedingAttention: number;
     unreadNotifications: number;
+    needsReview?: number;
+    recurringIssues?: number;
+    avgMttrDays?: number | null;
   };
   healthDistribution: { name: string; value: number }[];
   technologyDistribution: { name: string; value: number }[];
@@ -156,6 +162,31 @@ export default function DashboardPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [confirmScan, setConfirmScan] = useState(false);
+  const [chatInput, setChatInput] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatMessages, setChatMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([
+    { role: "assistant", content: "Ask me about down sites, critical issues, client risk, fixed issues this week, recurring problems, or what to fix first. I answer from live database data." },
+  ]);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chatMessages, chatLoading]);
+
+  async function sendChat() {
+    const message = chatInput.trim();
+    if (!message || chatLoading) return;
+    const nextHistory = [...chatMessages, { role: "user" as const, content: message }];
+    setChatMessages(nextHistory);
+    setChatInput("");
+    setChatLoading(true);
+    try {
+      const res = await api<{ answer: string }>("/api/chat", { method: "POST", body: JSON.stringify({ message, history: nextHistory.slice(-8) }) });
+      setChatMessages((prev) => [...prev, { role: "assistant", content: res.answer }]);
+    } catch (err) {
+      setChatMessages((prev) => [...prev, { role: "assistant", content: errorMessage(err) }]);
+    } finally {
+      setChatLoading(false);
+    }
+  }
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["dashboard"],
@@ -268,6 +299,12 @@ export default function DashboardPage() {
         <Metric label="Websites down" value={stats.down} detail="Homepage unavailable" tone="bad" icon={<WifiOff className="h-4 w-4" />} href="/websites?status=DOWN" />
         <Metric label="Open issues" value={stats.openIssues} detail="Across the portfolio" tone="brand" icon={<Bug className="h-4 w-4" />} href="/issues?status=ACTIVE" />
         <Metric label="Fixed this month" value={stats.fixedThisMonth} detail="Manually closed issues" tone="good" icon={<CheckCircle2 className="h-4 w-4" />} href="/issues?status=FIXED" />
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <Card className="p-4"><p className="text-[11px] text-slate-500">Needs review</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.needsReview ?? 0}</p><p className="text-[11px] text-slate-400">Low-confidence findings awaiting manual verification</p></Card>
+        <Card className="p-4"><p className="text-[11px] text-slate-500">Recurring issues</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.recurringIssues ?? 0}</p><p className="text-[11px] text-slate-400">Open issues seen 3+ times</p></Card>
+        <Card className="p-4"><p className="text-[11px] text-slate-500">Avg. MTTR</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.avgMttrDays !== null && stats.avgMttrDays !== undefined ? `${stats.avgMttrDays}d` : "—"}</p><p className="text-[11px] text-slate-400">Mean time to resolve fixed issues</p></Card>
       </div>
 
       <div className="mt-5 grid gap-4 xl:grid-cols-12">
@@ -561,6 +598,29 @@ export default function DashboardPage() {
         destructive={false}
         loading={scanAll.isPending}
       />
+
+      <Card className="mt-5">
+        <CardHeader
+          title="AI maintenance chat"
+          description="Ask grounded questions about live website status, issues, and priorities"
+          action={<span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-1 text-[10px] font-medium text-brand-700 dark:bg-brand-950/30 dark:text-brand-300"><Bot className="h-3 w-3" /> Database-grounded</span>}
+        />
+        <div className="px-5 pb-5 pt-2">
+          <div className="max-h-72 space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-900/40">
+            {chatMessages.map((m, i) => (
+              <div key={i} className={cn("flex", m.role === "user" ? "justify-end" : "justify-start")}>
+                <div className={cn("max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-[12px] leading-relaxed", m.role === "user" ? "bg-brand-600 text-white" : "bg-white text-slate-700 shadow-sm ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700")}>{m.content}</div>
+              </div>
+            ))}
+            {chatLoading ? <div className="text-[11px] text-slate-400">Analyzing live data...</div> : null}
+            <div ref={chatEndRef} />
+          </div>
+          <div className="mt-3 flex gap-2">
+            <Input value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Which websites are down today? What should we fix first?" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendChat(); } }} />
+            <Button onClick={() => void sendChat()} disabled={chatLoading || !chatInput.trim()}><Send className="h-4 w-4" /> Ask</Button>
+          </div>
+        </div>
+      </Card>
 
       <div className="mt-6 flex items-center justify-between text-[10px] text-slate-400">
         <span className="flex items-center gap-1.5"><Clock className="h-3 w-3" /> Auto-refreshes every 30 seconds</span>

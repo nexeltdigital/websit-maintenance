@@ -74,6 +74,14 @@ export async function PATCH(request: Request, { params }: Params) {
       update.severity = data.severity;
       events.push({ type: "UPDATED", message: `Severity changed from ${existing.severity} to ${data.severity}.` });
     }
+    if (data.reviewStatus && data.reviewStatus !== existing.reviewStatus) {
+      update.reviewStatus = data.reviewStatus;
+      if (data.reviewStatus === "CONFIRMED") update.lastConfirmedAt = new Date();
+      events.push({
+        type: data.reviewStatus === "DISMISSED" ? "DISMISSED" : "CONFIRMED",
+        message: `Review status changed from ${existing.reviewStatus} to ${data.reviewStatus}.`,
+      });
+    }
     if (data.assignedDeveloperId !== undefined) {
       const same = (data.assignedDeveloperId ?? null) === (existing.assignedDeveloperId ?? null);
       if (!same) {

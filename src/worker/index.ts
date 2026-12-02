@@ -108,24 +108,39 @@ async function buildDailySummary(): Promise<void> {
   const since = new Date();
   since.setHours(since.getHours() - 24);
 
-  const [total, down, critical, scans, fixed] = await Promise.all([
+  const [total, downSites, recovered, newCritical, newSecurity, perfIssues, scans, fixed, recurring, needsReview] = await Promise.all([
     prisma.website.count({ where: { authorized: true } }),
-    prisma.website.count({ where: { status: "DOWN" } }),
-    prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, severity: "CRITICAL" } }),
+    prisma.website.findMany({ where: { status: "DOWN" }, select: { name: true, clientName: true }, take: 10 }),
+    prisma.website.findMany({ where: { status: { in: ["HEALTHY", "WARNING", "CRITICAL"] }, lastScanAt: { gte: since } }, select: { name: true, clientName: true, status: true }, take: 10 }).catch(() => []),
+    prisma.issue.findMany({ where: { detectedAt: { gte: since }, severity: "CRITICAL", status: { in: ["OPEN", "IN_PROGRESS"] } }, select: { title: true, website: { select: { name: true } } }, take: 10 }),
+    prisma.issue.findMany({ where: { detectedAt: { gte: since }, category: "security", status: { in: ["OPEN", "IN_PROGRESS"] } }, select: { title: true, website: { select: { name: true } } }, take: 10 }),
+    prisma.issue.findMany({ where: { detectedAt: { gte: since }, category: "performance", status: { in: ["OPEN", "IN_PROGRESS"] } }, select: { title: true, website: { select: { name: true } } }, take: 10 }),
     prisma.scan.count({ where: { createdAt: { gte: since } } }),
-    prisma.issue.count({ where: { status: "FIXED", fixedAt: { gte: since } } }),
+    prisma.issue.findMany({ where: { status: "FIXED", fixedAt: { gte: since } }, select: { title: true, website: { select: { name: true } } }, take: 10 }),
+    prisma.issue.findMany({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, occurrenceCount: { gte: 3 } }, select: { title: true, occurrenceCount: true, website: { select: { name: true } } }, orderBy: { occurrenceCount: "desc" }, take: 10 }),
+    prisma.issue.count({ where: { reviewStatus: "NEEDS_REVIEW", status: { in: ["OPEN", "IN_PROGRESS"] } } }),
   ]);
 
-  const message = `${scans} scan(s) completed in the last 24 hours. ${total} authorized website(s), ${down} down, ${critical} open critical issue(s), ${fixed} issue(s) fixed.`;
+  const lines = [
+    `${scans} scan(s) in last 24h across ${total} authorized website(s).`,
+    `Down: ${downSites.length}${downSites.length ? ` (${downSites.map((w) => w.name).join(", ")})` : ""}.`,
+    `New critical: ${newCritical.length}. New security: ${newSecurity.length}. New performance: ${perfIssues.length}.`,
+    `Fixed: ${fixed.length}. Recurring (>=3): ${recurring.length}. Needs review: ${needsReview}.`,
+  ];
+  if (newCritical.length) lines.push(`Critical: ${newCritical.map((i) => `${i.website.name}: ${i.title}`).slice(0, 5).join("; ")}`);
+  if (fixed.length) lines.push(`Resolved: ${fixed.map((i) => `${i.website.name}: ${i.title}`).slice(0, 5).join("; ")}`);
+  if (recurring.length) lines.push(`Recurring: ${recurring.map((i) => `${i.website.name}: ${i.title} (${i.occurrenceCount}x)`).slice(0, 5).join("; ")}`);
+  const message = lines.join("\n");
+
   await notify({
     type: "DAILY_SUMMARY",
-    severity: down > 0 || critical > 0 ? "HIGH" : "LOW",
+    severity: downSites.length > 0 || newCritical.length > 0 ? "HIGH" : "LOW",
     title: "Nexelt Website Manager Agent daily maintenance summary",
     message,
     dedupeHours: 20,
-    metadata: { total, down, critical, scans, fixed },
+    metadata: { total, down: downSites.length, scans, fixed: fixed.length, newCritical: newCritical.length, newSecurity: newSecurity.length, perfIssues: perfIssues.length, recurring: recurring.length, needsReview },
   });
-  logger.info(`Daily summary: ${message}`);
+  logger.info(`Daily summary generated: ${scans} scans, ${downSites.length} down, ${fixed.length} fixed`);
 }
 
 async function processSystemJob(job: Job<{ kind: string }>) {

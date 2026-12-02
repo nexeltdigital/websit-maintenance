@@ -78,6 +78,12 @@ enum IssueStatus {
   IGNORED
 }
 
+enum ReviewStatus {
+  CONFIRMED
+  NEEDS_REVIEW
+  DISMISSED
+}
+
 enum ReportType {
   PORTFOLIO
   CLIENT
@@ -101,6 +107,8 @@ enum NotificationType {
   SCAN_FAILURE
   SCAN_COMPLETED
   DAILY_SUMMARY
+  CHANGE_DETECTED
+  REVIEW_NEEDED
 }
 
 enum IssueEventType {
@@ -111,6 +119,11 @@ enum IssueEventType {
   COMMENT
   RESCAN
   UPDATED
+  CONFIRMED
+  DISMISSED
+  WORSENED
+  IMPROVED
+  SEEN
 }
 
 model User {
@@ -162,6 +175,13 @@ model Website {
   wpIntegrationEnabled Boolean @default(false)
   integrationSecretEnc String?
 
+  // Intelligence / baseline
+  baseline            Json?
+  baselineUpdatedAt   DateTime?
+  scanExclusions      String[]  @default([])
+  acceptedIssueKeys   String[]  @default([])
+  importantPages      String[]  @default([])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -172,6 +192,7 @@ model Website {
   reports           Report[]
   notifications     Notification[]
   scanJobs          ScanJob[]
+  changes           WebsiteChange[]
 
   @@unique([url])
   @@index([clientName])
@@ -207,6 +228,10 @@ model Scan {
   inpMs               Int?
   ttfbMs              Int?
   pageLoadMs          Int?
+
+  comparison          Json?
+  changeDetection     Json?
+  aiValidation        Json?
 
   createdAt DateTime @default(now())
 
@@ -256,9 +281,14 @@ model Issue {
   aiRootCause      String?
   assignedDeveloperId String?
   status           IssueStatus @default(OPEN)
+  reviewStatus     ReviewStatus @default(CONFIRMED)
+  confidenceScore  Int         @default(100)
+  occurrenceCount  Int         @default(1)
+  regressionCount  Int         @default(0)
   resolutionNotes  String?
   detectedAt       DateTime    @default(now())
   lastSeenAt       DateTime    @default(now())
+  lastConfirmedAt  DateTime?
   fixedAt          DateTime?
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
@@ -273,6 +303,7 @@ model Issue {
   @@unique([websiteId, fingerprint])
   @@index([status])
   @@index([severity])
+  @@index([reviewStatus])
   @@index([assignedDeveloperId])
   @@index([websiteId, status])
   @@index([detectedAt])
@@ -364,6 +395,25 @@ model AuditLog {
   @@index([createdAt])
   @@index([userId])
   @@index([entity, entityId])
+}
+
+model WebsiteChange {
+  id          String   @id @default(cuid())
+  websiteId   String
+  scanId      String?
+  pageUrl     String
+  changeType  String
+  severity    Severity @default(LOW)
+  summary     String
+  before      Json?
+  after       Json?
+  diff        Json?
+  createdAt   DateTime @default(now())
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+  @@index([changeType])
 }
 
 model Setting {

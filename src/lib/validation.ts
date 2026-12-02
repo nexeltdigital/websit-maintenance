@@ -36,6 +36,7 @@ export const websiteUpdateSchema = websiteCreateSchema.partial();
 export const issueUpdateSchema = z.object({
   status: z.enum(issueStatuses).optional(),
   severity: z.enum(severities).optional(),
+  reviewStatus: z.enum(["CONFIRMED", "NEEDS_REVIEW", "DISMISSED"]).optional(),
   assignedDeveloperId: z.string().nullable().optional(),
   resolutionNotes: z.string().max(5000).nullable().optional(),
 });

@@ -46,6 +46,9 @@ type Issue = {
   description: string;
   severity: string;
   status: string;
+  reviewStatus?: string;
+  confidenceScore?: number;
+  occurrenceCount?: number;
   category: string;
   affectedUrl: string | null;
   aiRecommendation: string | null;
@@ -72,6 +75,7 @@ type IssueListResponse = {
   facets: {
     severity: { severity: string; count: number }[];
     status: { status: string; count: number }[];
+    reviewStatus?: { reviewStatus: string; count: number }[];
     categories: { category: string; count: number }[];
     developers: Developer[];
   };
@@ -111,6 +115,7 @@ export default function IssuesPage() {
   const [severity, setSeverity] = useState("ALL");
   const [category, setCategory] = useState("ALL");
   const [assigned, setAssigned] = useState("ALL");
+  const [reviewStatus, setReviewStatus] = useState("ALL");
 
   const status = statusParam ?? "ACTIVE";
 
@@ -123,13 +128,14 @@ export default function IssuesPage() {
   }, [searchInput]);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["issues", { page, search, status, severity, category, assigned, websiteId: websiteParam }],
+    queryKey: ["issues", { page, search, status, severity, category, assigned, reviewStatus, websiteId: websiteParam }],
     queryFn: () => {
       const params = new URLSearchParams({ page: String(page), limit: "20", status });
       if (search) params.set("search", search);
       if (severity !== "ALL") params.set("severity", severity);
       if (category !== "ALL") params.set("category", category);
       if (assigned !== "ALL") params.set("assignedDeveloperId", assigned);
+      if (reviewStatus !== "ALL") params.set("reviewStatus", reviewStatus);
       if (websiteParam) params.set("websiteId", websiteParam);
       return api<IssueListResponse>(`/api/issues?${params.toString()}`);
     },
@@ -152,10 +158,11 @@ export default function IssuesPage() {
     setSeverity("ALL");
     setCategory("ALL");
     setAssigned("ALL");
+    setReviewStatus("ALL");
     setWebsiteParam(null);
   }
 
-  const hasFilters = Boolean(search || severity !== "ALL" || category !== "ALL" || assigned !== "ALL" || websiteParam || status !== "ACTIVE");
+  const hasFilters = Boolean(search || severity !== "ALL" || category !== "ALL" || assigned !== "ALL" || reviewStatus !== "ALL" || websiteParam || status !== "ACTIVE");
 
   return (
     <div>
@@ -201,6 +208,12 @@ export default function IssuesPage() {
               <option value="ALL">Anyone</option>
               <option value="unassigned">Unassigned</option>
               {data?.facets.developers.map((developer) => <option key={developer.id} value={developer.id}>{developer.name}</option>)}
+            </Select>
+            <Select value={reviewStatus} onChange={(event) => { setReviewStatus(event.target.value); setPage(1); }} className="lg:w-36">
+              <option value="ALL">All reviews</option>
+              <option value="CONFIRMED">Confirmed</option>
+              <option value="NEEDS_REVIEW">Needs review</option>
+              <option value="DISMISSED">Dismissed</option>
             </Select>
             <Select value={websiteParam ?? ""} onChange={(event) => { setWebsiteParam(event.target.value || null); setPage(1); }} className="lg:w-44">
               <option value="">All websites</option>
@@ -273,6 +286,7 @@ export default function IssuesPage() {
                   <TH>Category</TH>
                   <TH>Severity</TH>
                   <TH>Status</TH>
+                  <TH>Review</TH>
                   <TH>Assignee</TH>
                   <TH>Last seen</TH>
                   <TH className="text-right">Actions</TH>
@@ -301,6 +315,13 @@ export default function IssuesPage() {
                     <TD className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400">{issue.category}</TD>
                     <TD><Badge className={severityColor(issue.severity)}>{issue.severity}</Badge></TD>
                     <TD><Badge className={statusColor(issue.status)} dot>{issue.status.replace("_", " ")}</Badge></TD>
+                    <TD className="whitespace-nowrap text-[11px]">
+                      {issue.reviewStatus && issue.reviewStatus !== "CONFIRMED" ? (
+                        <Badge className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">{issue.reviewStatus.replace("_", " ")}{issue.confidenceScore !== undefined ? ` ${issue.confidenceScore}%` : ""}</Badge>
+                      ) : (
+                        <span className="text-slate-400">{issue.confidenceScore !== undefined ? `${issue.confidenceScore}%` : "—"}</span>
+                      )}
+                    </TD>
                     <TD className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400">{issue.assignedDeveloper?.name ?? <span className="text-slate-400">Unassigned</span>}</TD>
                     <TD className="whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400">{relativeTime(issue.lastSeenAt)}</TD>
                     <TD>
@@ -338,7 +359,7 @@ export default function IssuesPage() {
 function IssueDetail({ issueId, onClose, onChanged }: { issueId: string | null; onClose: () => void; onChanged: () => void }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [draft, setDraft] = useState({ status: "OPEN", severity: "MEDIUM", assignedDeveloperId: "", resolutionNotes: "" });
+  const [draft, setDraft] = useState({ status: "OPEN", severity: "MEDIUM", reviewStatus: "CONFIRMED", assignedDeveloperId: "", resolutionNotes: "" });
   const [comment, setComment] = useState("");
 
   const { data, isLoading, isError, error } = useQuery({
@@ -354,6 +375,7 @@ function IssueDetail({ issueId, onClose, onChanged }: { issueId: string | null; 
     setDraft({
       status: issue.status,
       severity: issue.severity,
+      reviewStatus: issue.reviewStatus ?? "CONFIRMED",
       assignedDeveloperId: issue.assignedDeveloper?.id ?? "",
       resolutionNotes: issue.resolutionNotes ?? "",
     });
@@ -366,6 +388,7 @@ function IssueDetail({ issueId, onClose, onChanged }: { issueId: string | null; 
         body: JSON.stringify({
           status: draft.status,
           severity: draft.severity,
+          reviewStatus: draft.reviewStatus,
           assignedDeveloperId: draft.assignedDeveloperId || null,
           resolutionNotes: draft.resolutionNotes.trim() || null,
         }),
@@ -432,6 +455,8 @@ function IssueDetail({ issueId, onClose, onChanged }: { issueId: string | null; 
           <div className="flex flex-wrap items-center gap-2">
             <Badge className={severityColor(issue.severity)}>{issue.severity}</Badge>
             <Badge className={statusColor(issue.status)} dot>{issue.status.replace("_", " ")}</Badge>
+            {issue.reviewStatus && issue.reviewStatus !== "CONFIRMED" ? <Badge className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">{issue.reviewStatus.replace("_", " ")}{issue.confidenceScore !== undefined ? ` ${issue.confidenceScore}%` : ""}</Badge> : issue.confidenceScore !== undefined ? <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">Confidence {issue.confidenceScore}%</span> : null}
+            {issue.occurrenceCount && issue.occurrenceCount > 1 ? <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">Seen {issue.occurrenceCount}x</span> : null}
             <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">{issue.category}</span>
             <span className="text-[10px] text-slate-400">Detected {formatDateTime(issue.detectedAt)}</span>
             <span className="text-[10px] text-slate-400">· Last seen {relativeTime(issue.lastSeenAt)}</span>
@@ -488,6 +513,13 @@ function IssueDetail({ issueId, onClose, onChanged }: { issueId: string | null; 
               <Field label="Severity">
                 <Select value={draft.severity} onChange={(event) => setDraft({ ...draft, severity: event.target.value })}>
                   {ISSUE_SEVERITIES.map((value) => <option key={value} value={value}>{value}</option>)}
+                </Select>
+              </Field>
+              <Field label="Review">
+                <Select value={draft.reviewStatus} onChange={(event) => setDraft({ ...draft, reviewStatus: event.target.value })}>
+                  <option value="CONFIRMED">Confirmed</option>
+                  <option value="NEEDS_REVIEW">Needs review</option>
+                  <option value="DISMISSED">Dismissed</option>
                 </Select>
               </Field>
               <Field label="Assigned developer">

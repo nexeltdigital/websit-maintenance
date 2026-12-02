@@ -7,6 +7,7 @@ import { nextScanFromFrequency } from "@/lib/utils";
 import { getSettings } from "@/lib/settings";
 import { analyzeScan } from "@/lib/ai";
 import { notify, notifyScanResults } from "@/lib/notifications";
+import { compareWithPreviousScan, confidenceForFinding, updateWebsiteBaseline } from "./intelligence";
 import { UnsafeUrlError, validateOutboundUrl } from "./safe-url";
 import { safeFetch } from "./http";
 import { collectPageSnapshot } from "./browser";
@@ -312,12 +313,13 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
       }),
     ]);
 
-    // Issue synchronization with stable fingerprints (dedupe).
+    // Issue synchronization with stable fingerprints (dedupe) + confidence/review.
     let newIssues = 0;
     const recommendations = analysis.recommendations;
     const actionable = actionableFindings(ctx.checks);
     const uniqueFingerprints = new Set<string>();
     const criticalCreated: { id: string; title: string }[] = [];
+    let needsReviewCount = 0;
 
     for (const finding of actionable) {
       const fingerprint = issueFingerprint(finding.key, finding.affectedUrl ?? ctx.startUrl);
@@ -325,6 +327,8 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
       uniqueFingerprints.add(fingerprint);
 
       const rec = recommendations[finding.key];
+      const conf = confidenceForFinding(finding, ctx);
+      if (conf.reviewStatus === "NEEDS_REVIEW") needsReviewCount += 1;
       const evidence: Prisma.InputJsonValue = {
         checkKey: finding.key,
         message: finding.message,
@@ -332,6 +336,7 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
         affectedUrl: finding.affectedUrl ?? null,
         scanId,
         detectedBy: "Nexelt Website Manager Agent scanner",
+        confidence: conf,
       };
 
       const existing = await prisma.issue.findUnique({
@@ -355,19 +360,24 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
             aiRecommendation: rec?.recommendation ?? null,
             aiRootCause: rec?.rootCause ?? null,
             status: "OPEN",
+            reviewStatus: conf.reviewStatus,
+            confidenceScore: conf.score,
+            occurrenceCount: 1,
+            lastConfirmedAt: conf.reviewStatus === "CONFIRMED" ? new Date() : null,
             detectedAt: new Date(),
             lastSeenAt: new Date(),
             events: {
               create: {
                 type: "CREATED",
-                message: `Issue detected by scanner (${analysis.mode === "ai" ? "AI-assisted" : "rule-based"} analysis).`,
+                message: `Issue detected by scanner (${analysis.mode === "ai" ? "AI-assisted" : "rule-based"} analysis, confidence ${conf.score}%).`,
+                meta: { confidence: conf.score, reviewStatus: conf.reviewStatus } as Prisma.InputJsonValue,
               },
             },
           },
         });
         newIssues += 1;
-        if (created.severity === "CRITICAL") criticalCreated.push({ id: created.id, title: created.title });
-        if (finding.severity === "CRITICAL") {
+        if (created.severity === "CRITICAL" && conf.reviewStatus === "CONFIRMED") {
+          criticalCreated.push({ id: created.id, title: created.title });
           await prisma.notification.create({
             data: {
               type: "CRITICAL_ISSUE",
@@ -380,6 +390,7 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
           });
         }
       } else if (existing.status === "FIXED") {
+        const worsened = (finding.severity ?? "LOW") !== existing.severity;
         await prisma.issue.update({
           where: { id: existing.id },
           data: {
@@ -391,12 +402,18 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
             evidence,
             aiRecommendation: rec?.recommendation ?? existing.aiRecommendation,
             aiRootCause: rec?.rootCause ?? existing.aiRootCause,
+            reviewStatus: conf.reviewStatus,
+            confidenceScore: conf.score,
+            occurrenceCount: { increment: 1 },
+            regressionCount: worsened ? { increment: 1 } : undefined,
             lastSeenAt: new Date(),
+            lastConfirmedAt: conf.reviewStatus === "CONFIRMED" ? new Date() : existing.lastConfirmedAt,
             fixedAt: null,
             events: {
               create: {
                 type: "REOPENED",
-                message: "Issue reappeared in a new scan and was reopened automatically.",
+                message: `Issue reappeared in a new scan and was reopened automatically (confidence ${conf.score}%).`,
+                meta: { confidence: conf.score, reviewStatus: conf.reviewStatus } as Prisma.InputJsonValue,
               },
             },
           },
@@ -404,9 +421,13 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
       } else if (existing.status === "IGNORED") {
         await prisma.issue.update({
           where: { id: existing.id },
-          data: { lastSeenAt: new Date(), evidence },
+          data: { lastSeenAt: new Date(), evidence, occurrenceCount: { increment: 1 }, confidenceScore: conf.score, reviewStatus: conf.reviewStatus },
         });
       } else {
+        const prevRank = ["LOW", "MEDIUM", "HIGH", "CRITICAL"].indexOf(existing.severity);
+        const nextRank = ["LOW", "MEDIUM", "HIGH", "CRITICAL"].indexOf(finding.severity ?? existing.severity);
+        const worsened = nextRank > prevRank;
+        const improved = nextRank < prevRank;
         await prisma.issue.update({
           where: { id: existing.id },
           data: {
@@ -418,6 +439,19 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
             aiRecommendation: rec?.recommendation ?? existing.aiRecommendation,
             aiRootCause: rec?.rootCause ?? existing.aiRootCause,
             lastSeenAt: new Date(),
+            occurrenceCount: { increment: 1 },
+            confidenceScore: conf.score,
+            reviewStatus: conf.reviewStatus,
+            lastConfirmedAt: conf.reviewStatus === "CONFIRMED" ? new Date() : existing.lastConfirmedAt,
+            regressionCount: worsened ? { increment: 1 } : undefined,
+            events: worsened || improved ? {
+              create: {
+                type: worsened ? "WORSENED" : "IMPROVED",
+                message: worsened
+                  ? `Issue severity increased from ${existing.severity} to ${finding.severity ?? existing.severity}.`
+                  : `Issue severity decreased from ${existing.severity} to ${finding.severity ?? existing.severity}.`,
+              },
+            } : undefined,
           },
         });
       }
@@ -429,6 +463,14 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
       where: { websiteId: website.id, id: { not: scanId }, status: { in: ["COMPLETED", "PARTIAL"] } },
       orderBy: { createdAt: "desc" },
       select: { performanceScore: true },
+    });
+
+    const comparison = await compareWithPreviousScan({
+      websiteId: website.id,
+      currentScanId: scanId,
+      findings: ctx.checks,
+      currentPerformanceScore: lighthouseData?.scores.performance ?? null,
+      currentHealthScore: healthScore,
     });
 
     const summary: Prisma.InputJsonValue = {
@@ -443,6 +485,8 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
         topPriorities: analysis.topPriorities,
         error: analysis.error ?? null,
       },
+      comparison,
+      review: { needsReview: needsReviewCount, totalActionable: actionable.length },
       technology: {
         configured: website.technology,
         detected: ctx.detectedTechnology ?? null,
@@ -493,6 +537,14 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
           healthScore,
           summary,
           metrics,
+          comparison: comparison as unknown as Prisma.InputJsonValue,
+          aiValidation: {
+            validatedAt: new Date().toISOString(),
+            mode: analysis.mode,
+            provider: analysis.provider,
+            issueCount: actionable.length,
+            hasEvidence: actionable.every((f) => Boolean(f.message)),
+          } as unknown as Prisma.InputJsonValue,
           performanceScore: lighthouseData?.scores.performance ?? null,
           accessibilityScore: lighthouseData?.scores.accessibility ?? null,
           seoScore: lighthouseData?.scores.seo ?? null,
@@ -547,6 +599,32 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
     } catch (error) {
       log(`notification dispatch failed: ${error instanceof Error ? error.message : "unknown"}`);
     }
+
+    if (needsReviewCount > 0) {
+      await notify({
+        type: "REVIEW_NEEDED",
+        severity: "MEDIUM",
+        title: `Review needed: ${website.name}`,
+        message: `${needsReviewCount} finding(s) had low confidence and were sent to manual review.`,
+        websiteId: website.id,
+        dedupeHours: 6,
+        metadata: { scanId, needsReviewCount },
+      }).catch(() => undefined);
+    }
+
+    if (comparison.newIssues.length > 0 || comparison.resolvedIssues.length > 0 || comparison.performance.degraded) {
+      await notify({
+        type: "CHANGE_DETECTED",
+        severity: comparison.performance.degraded ? "HIGH" : "LOW",
+        title: `Scan changes: ${website.name}`,
+        message: `${comparison.newIssues.length} new, ${comparison.resolvedIssues.length} resolved, ${comparison.recurringIssues.length} recurring issues.${comparison.performance.degraded ? " Performance degraded." : ""}`,
+        websiteId: website.id,
+        dedupeHours: 6,
+        metadata: { scanId, comparison: { new: comparison.newIssues.length, resolved: comparison.resolvedIssues.length, recurring: comparison.recurringIssues.length } },
+      }).catch(() => undefined);
+    }
+
+    await updateWebsiteBaseline(website.id).catch((err) => log(`baseline update failed: ${err instanceof Error ? err.message : "unknown"}`));
 
     await prisma.scan
       .update({

@@ -14,6 +14,7 @@ export type AiAnalysis = {
   recurringPatterns: string[];
   recommendations: Record<string, AiRecommendation>;
   topPriorities: { checkKey: string; title: string; reason: string }[];
+  validation?: { ok: boolean; warnings: string[] };
   error?: string;
 };
 
@@ -321,6 +322,7 @@ function buildDeterministic(findings: Finding[], websiteName: string): AiAnalysi
     summary: summaryParts.join(" "),
     recurringPatterns,
     recommendations,
+    validation: { ok: true, warnings: [] },
     topPriorities: actionable
       .sort(
         (a, b) =>
@@ -359,6 +361,8 @@ Rules:
 - Only use the findings above. Never invent issues or claim that a fix was applied.
 - Do not claim a check passed unless it appears with status PASS.
 - For findings with status SKIP or ERROR, say data is unavailable.
+- Group related findings into probable root causes when evidence supports it; do not create unrelated recommendations for symptoms of the same issue.
+- Clearly distinguish confirmed evidence from hypotheses.
 - Be concise and practical. Use plain language plus developer steps.
 - Return STRICT JSON with this shape:
 {"summary":"...","recurringPatterns":["..."],"recommendations":[{"checkKey":"exact key","rootCause":"...","recommendation":"...","developerSteps":["..."]}],"topPriorities":[{"checkKey":"...","title":"...","reason":"..."}]}
@@ -454,6 +458,16 @@ function parseJson(content: string): LlmPayload | null {
  * deterministic baseline. Any provider failure is surfaced but never blocks
  * a scan or fabricates analysis.
  */
+
+
+export function validateAiAnalysis(analysis: Pick<AiAnalysis, "summary" | "recommendations" | "topPriorities">, findings: Finding[]): { ok: boolean; warnings: string[] } {
+  const validKeys = new Set(findings.map((f) => f.key));
+  const warnings: string[] = [];
+  for (const p of analysis.topPriorities) { if (!validKeys.has(p.checkKey)) warnings.push(`Dropped unknown priority key: ${p.checkKey}`); }
+  for (const key of Object.keys(analysis.recommendations)) { if (!validKeys.has(key)) warnings.push(`Dropped recommendation for unknown key: ${key}`); }
+  if (analysis.summary && /fixed|resolved|applied/i.test(analysis.summary) && !/no fixes have been applied/i.test(analysis.summary)) warnings.push("Summary contained fix-claim language; appended safety note.");
+  return { ok: warnings.length === 0, warnings };
+}
 export async function analyzeScan(
   findings: Finding[],
   websiteName: string,
@@ -503,6 +517,15 @@ export async function analyzeScan(
           developerSteps: Array.isArray(rec.developerSteps) ? rec.developerSteps.slice(0, 8) : existing?.developerSteps,
         };
       }
+    }
+
+    merged.validation = validateAiAnalysis(merged, findings);
+    // apply cleanup
+    const validKeys = new Set(findings.map((f) => f.key));
+    merged.topPriorities = merged.topPriorities.filter((p) => validKeys.has(p.checkKey));
+    for (const key of Object.keys(merged.recommendations)) { if (!validKeys.has(key)) delete merged.recommendations[key]; }
+    if (merged.summary && /fixed|resolved|applied/i.test(merged.summary) && !/no fixes have been applied/i.test(merged.summary)) {
+      merged.summary += " No fixes have been applied by the scanner.";
     }
     return merged;
   } catch (error) {

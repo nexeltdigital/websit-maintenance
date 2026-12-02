@@ -36,6 +36,9 @@ export async function GET() {
       aiConfig,
       unreadNotifications,
       latestScanWithAi,
+      needsReview,
+      recurringIssues,
+      fixedForMttr,
     ] = await Promise.all([
       prisma.website.count(),
       prisma.website.groupBy({ by: ["status"], _count: { _all: true } }),
@@ -94,6 +97,9 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
         select: { summary: true, createdAt: true, websiteId: true },
       }),
+      prisma.issue.count({ where: { reviewStatus: "NEEDS_REVIEW", status: { in: ["OPEN", "IN_PROGRESS"] } } }),
+      prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, occurrenceCount: { gte: 3 } } }),
+      prisma.issue.findMany({ where: { status: "FIXED", fixedAt: { not: null } }, select: { detectedAt: true, fixedAt: true }, take: 500, orderBy: { fixedAt: "desc" } }),
     ]);
 
     const statusCounts = Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all]));
@@ -131,6 +137,11 @@ export async function GET() {
 
     const websitesNeedingAttention =
       (statusCounts.CRITICAL ?? 0) + (statusCounts.WARNING ?? 0) + (statusCounts.DOWN ?? 0);
+    const mttrSamples = fixedForMttr
+      .filter((i) => i.fixedAt)
+      .map((i) => (i.fixedAt!.getTime() - i.detectedAt.getTime()) / 86400000)
+      .filter((d) => d >= 0 && d < 365);
+    const avgMttrDays = mttrSamples.length ? Math.round((mttrSamples.reduce((a, b) => a + b, 0) / mttrSamples.length) * 10) / 10 : null;
 
     return ok({
       generatedAt: now.toISOString(),
@@ -147,6 +158,9 @@ export async function GET() {
         lastScanAt: lastScan._max.lastScanAt,
         websitesNeedingAttention,
         unreadNotifications,
+        needsReview,
+        recurringIssues,
+        avgMttrDays,
       },
       healthDistribution: statusGroups.map((g) => ({ name: g.status, value: g._count._all })),
       technologyDistribution: technologyGroups.map((g) => ({ name: g.technology, value: g._count._all })),
