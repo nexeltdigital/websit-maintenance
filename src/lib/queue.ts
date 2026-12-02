@@ -2,8 +2,8 @@ import { Queue } from "bullmq";
 import IORedis from "ioredis";
 import { env } from "./env";
 
-export const SCAN_QUEUE = "siteguard-scans";
-export const SYSTEM_QUEUE = "siteguard-system";
+export const SCAN_QUEUE = "nexelt-website-manager-agent-scans";
+export const SYSTEM_QUEUE = "nexelt-website-manager-agent-system";
 
 const globalForQueue = globalThis as unknown as {
   scanQueue?: Queue;

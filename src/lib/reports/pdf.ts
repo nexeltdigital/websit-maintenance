@@ -45,7 +45,7 @@ export async function renderReportPdf(snapshot: ReportSnapshot): Promise<Buffer>
       bufferPages: true,
       info: {
         Title: snapshot.title,
-        Author: "SiteGuard",
+        Author: "Nexelt Website Manager Agent",
         Subject: "Website maintenance report",
         CreationDate: new Date(),
       },
@@ -89,7 +89,7 @@ export async function renderReportPdf(snapshot: ReportSnapshot): Promise<Buffer>
     // Cover header
     doc.save();
     doc.rect(0, 0, pageWidth, 118).fill(BRAND);
-    doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(10).text("SITEGUARD", 48, 38);
+    doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(10).text("NEXELT-WEBSITE-MANAGER-AGENT", 48, 38);
     doc.font("Helvetica-Bold").fontSize(20).text(clean(snapshot.title), 48, 56, { width: contentWidth });
     doc.font("Helvetica").fontSize(9).fillColor("#dbeafe").text(clean(snapshot.subtitle), 48, 88, {
       width: contentWidth,
@@ -292,7 +292,7 @@ export async function renderReportPdf(snapshot: ReportSnapshot): Promise<Buffer>
     const recommendations = snapshot.issues.filter((i) => i.aiRecommendation).slice(0, 10);
     sectionTitle("AI maintenance recommendations");
     paragraph(
-      "The following recommendations are generated from verified scan evidence. SiteGuard is read-only: no fixes, plugin updates or file changes were applied automatically."
+      "The following recommendations are generated from verified scan evidence. Nexelt Website Manager Agent is read-only: no fixes, plugin updates or file changes were applied automatically."
     );
     recommendations.forEach((issue, index) => {
       ensure(70);
@@ -306,7 +306,7 @@ export async function renderReportPdf(snapshot: ReportSnapshot): Promise<Buffer>
 
     doc.moveDown(0.8);
     doc.font("Helvetica-Oblique").fontSize(7.5).fillColor(MUTED).text(
-      "This report is generated from automated checks and may contain checks that could not be verified (reported as SKIP). It does not replace manual review. SiteGuard never modifies client websites.",
+      "This report is generated from automated checks and may contain checks that could not be verified (reported as SKIP). It does not replace manual review. Nexelt Website Manager Agent never modifies client websites.",
       48,
       doc.y,
       { width: contentWidth }
@@ -318,7 +318,7 @@ export async function renderReportPdf(snapshot: ReportSnapshot): Promise<Buffer>
       doc.switchToPage(i);
       doc.page.margins.bottom = 0;
       doc.font("Helvetica").fontSize(7).fillColor(MUTED).text(
-        `SiteGuard maintenance report  |  ${new Date(snapshot.generatedAt).toLocaleDateString("en-US")}  |  Page ${i + 1} of ${range.count}`,
+        `Nexelt Website Manager Agent maintenance report  |  ${new Date(snapshot.generatedAt).toLocaleDateString("en-US")}  |  Page ${i + 1} of ${range.count}`,
         48,
         footerY,
         { width: contentWidth, align: "center", lineBreak: false }

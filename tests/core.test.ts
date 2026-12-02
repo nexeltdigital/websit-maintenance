@@ -57,7 +57,7 @@ test("SSRF: disallowed ports are rejected", async () => {
 
 test("SSRF: unresolvable hostnames are classified as DNS failures", async () => {
   await assert.rejects(
-    () => validateOutboundUrl("https://siteguard-e2e-nonexistent.example/"),
+    () => validateOutboundUrl("https://nexelt-website-manager-agent-e2e-nonexistent.example/"),
     (error: unknown) => error instanceof UnsafeUrlError && error.code === "dns_failure"
   );
 });

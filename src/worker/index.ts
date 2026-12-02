@@ -120,7 +120,7 @@ async function buildDailySummary(): Promise<void> {
   await notify({
     type: "DAILY_SUMMARY",
     severity: down > 0 || critical > 0 ? "HIGH" : "LOW",
-    title: "SiteGuard daily maintenance summary",
+    title: "Nexelt Website Manager Agent daily maintenance summary",
     message,
     dedupeHours: 20,
     metadata: { total, down, critical, scans, fixed },
@@ -179,7 +179,7 @@ async function bootstrap() {
   );
 
   const settings = await getSettings();
-  logger.info("SiteGuard worker ready");
+  logger.info("Nexelt Website Manager Agent worker ready");
   logger.info(`Concurrency: ${env.scan.concurrency} | Rate limit: ${env.scan.requestsPerMinute} req/min`);
   logger.info(`Notifications: ${settings.notificationChannels.join(", ") || "none"}`);
   logger.info(`Lighthouse: ${env.scan.lighthouseEnabled ? "enabled" : "disabled"}`);

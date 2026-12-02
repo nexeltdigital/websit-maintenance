@@ -7,7 +7,7 @@ import { audit } from "@/lib/audit";
 type Params = { params: Promise<{ id: string }> };
 
 /**
- * Generate (or rotate) the shared secret used by the SiteGuard WordPress
+ * Generate (or rotate) the shared secret used by the Nexelt Website Manager Agent WordPress
  * plugin. The plaintext is returned exactly once and is never logged.
  */
 export async function POST(request: Request, { params }: Params) {
@@ -38,9 +38,9 @@ export async function POST(request: Request, { params }: Params) {
 
     return ok({
       secret,
-      endpoint: `${new URL(website.url).origin}/wp-json/siteguard/v1/status`,
+      endpoint: `${new URL(website.url).origin}/wp-json/nexelt-website-manager-agent/v1/status`,
       instructions:
-        "Install the SiteGuard Monitoring plugin from wordpress-plugin/siteguard-monitor.php, define SITEGUARD_SHARED_SECRET in wp-config.php with this secret, then save. The secret is shown only once.",
+        "Install the Nexelt Website Manager Agent Monitoring plugin from wordpress-plugin/nexelt-website-manager-agent-monitor.php, define NEXELT-WEBSITE-MANAGER-AGENT_SHARED_SECRET in wp-config.php with this secret, then save. The secret is shown only once.",
     });
   } catch (error) {
     return handleApiError(error);

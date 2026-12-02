@@ -1,4 +1,4 @@
-// SiteGuard database schema
+// Nexelt Website Manager Agent database schema
 // PostgreSQL + Prisma. All timestamps are UTC.
 
 generator client {
@@ -158,7 +158,7 @@ model Website {
   sslExpiresAt        DateTime?
   responseTimeMs      Int?
 
-  // Optional signed integration with the SiteGuard WordPress plugin.
+  // Optional signed integration with the Nexelt Website Manager Agent WordPress plugin.
   wpIntegrationEnabled Boolean @default(false)
   integrationSecretEnc String?
 

@@ -34,7 +34,7 @@ async function deliverToChannel(
           blocks: [
             { type: "header", text: { type: "plain_text", text: input.title.slice(0, 150) } },
             { type: "section", text: { type: "mrkdwn", text: input.message.slice(0, 2900) } },
-            { type: "context", elements: [{ type: "mrkdwn", text: `SiteGuard • ${input.severity ?? "MEDIUM"} • ${input.type}` }] },
+            { type: "context", elements: [{ type: "mrkdwn", text: `Nexelt Website Manager Agent • ${input.severity ?? "MEDIUM"} • ${input.type}` }] },
           ],
         }),
       });
@@ -45,7 +45,7 @@ async function deliverToChannel(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          source: "siteguard",
+          source: "nexelt-website-manager-agent",
           type: input.type,
           severity: input.severity ?? "MEDIUM",
           title: input.title,
@@ -72,7 +72,7 @@ async function deliverToChannel(
       await transporter.sendMail({
         from: env.notifications.smtp.from,
         to: env.notifications.emailTo,
-        subject: `[SiteGuard] ${input.title}`,
+        subject: `[Nexelt Website Manager Agent] ${input.title}`,
         text: `${input.message}\n\nSeverity: ${input.severity ?? "MEDIUM"}\nType: ${input.type}\nSent: ${new Date().toISOString()}`,
       });
       return { channel, ok: true };

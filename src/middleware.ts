@@ -26,7 +26,7 @@ export async function middleware(request: Request) {
   }
 
   const cookie = request.headers.get("cookie") ?? "";
-  const match = cookie.match(/(?:^|;\s*)sg_session=([^;]+)/);
+  const match = cookie.match(/(?:^|;\s*)nwma_session=([^;]+)/);
   const token = match?.[1];
   const looksLikeJwt = typeof token === "string" && token.split(".").length === 3;
 

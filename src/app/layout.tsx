@@ -4,8 +4,8 @@ import { Providers } from "@/components/providers";
 
 export const metadata: Metadata = {
   title: {
-    default: "SiteGuard — Website Maintenance Platform",
-    template: "%s · SiteGuard",
+    default: "Nexelt Website Manager Agent — Website Maintenance Platform",
+    template: "%s · Nexelt Website Manager Agent",
   },
   description: "AI-powered website monitoring, maintenance auditing and reporting for client portfolios.",
   robots: { index: false, follow: false },

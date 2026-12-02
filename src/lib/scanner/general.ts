@@ -404,7 +404,7 @@ export async function checkSecurityHeaders(ctx: ScanContext, home: FetchResult):
 }
 
 export async function checkSoft404(ctx: ScanContext): Promise<void> {
-  const probe = `${ctx.origin}/siteguard-not-found-${Date.now().toString(36)}`;
+  const probe = `${ctx.origin}/nexelt-website-manager-agent-not-found-${Date.now().toString(36)}`;
   const response = await safeFetch(probe, { timeoutMs: 15000, maxBytes: 50_000 });
   if (response.status === 404 || response.status === 410) {
     pass(ctx, "seo.404_handling", "seo", "404 handling", "Unknown pages correctly return HTTP 404.");

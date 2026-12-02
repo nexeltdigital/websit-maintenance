@@ -1,4 +1,4 @@
-# SiteGuard - Complete Implementation Summary
+# Nexelt Website Manager Agent - Complete Implementation Summary
 
 ## Current Status: FULLY OPERATIONAL
 
@@ -17,7 +17,7 @@ All core requirements have been implemented, tested, and verified:
 - Pinned dependencies as specified in package.json
 
 ### ✅ Security & Auth
-- Custom JWT session (`sg_session`) HttpOnly cookie via `jose`
+- Custom JWT session (`nwma_session`) HttpOnly cookie via `jose`
 - Bcrypt password hashing (cost 12)
 - RBAC: VIEWER < DEVELOPER < ADMIN role hierarchy
 - SSRF protection: private ranges, loopback, link-local, blocked hostnames, port allow-list, credential rejection
@@ -85,7 +85,7 @@ All core requirements have been implemented, tested, and verified:
 - Tailwind dark mode + Inter font
 - Responsive layout, accessible focus states
 
-### ✅ API Contracts (all routes require `sg_session` except `/login`, `/api/auth/*`, `/api/health`, `/api/public/*`)
+### ✅ API Contracts (all routes require `nwma_session` except `/login`, `/api/auth/*`, `/api/health`, `/api/public/*`)
 
 | Endpoint | Purpose |
 |---|---|
@@ -129,7 +129,7 @@ All core requirements have been implemented, tested, and verified:
 **New Files:**
 - `src/app/(app)/audit-logs/page.tsx` - Audit log page with search/action filters, pagination, actor/IP/metadata
 - `prisma/seed.ts` - Conservative seed: admin from `SEED_ADMIN_*`, default settings, optional reserved-domain demos (unauthorized, monitoring off)
-- `wordpress-plugin/siteguard-monitor.php` - Signed read-only plugin with HMAC-SHA256 signature verification over `timestamp + "\n" + path`
+- `wordpress-plugin/nexelt-website-manager-agent-monitor.php` - Signed read-only plugin with HMAC-SHA256 signature verification over `timestamp + "\n" + path`
 - `tests/core.test.ts` - 12 unit tests: SSRF validation, health score, fingerprint stability, import normalization, CSV escaping
 - `README.md` - Complete documentation (install, run, scan safety, API docs, deployment, troubleshooting)
 - `package.json` - Pinned stack, scripts: dev/build/start/worker/db

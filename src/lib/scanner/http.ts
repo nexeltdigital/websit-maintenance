@@ -38,7 +38,7 @@ async function pace(): Promise<void> {
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 }
 
-const USER_AGENT = `SiteGuard-Monitor/1.0 (+${env.appUrl}; read-only maintenance checks)`;
+const USER_AGENT = `Nexelt Website Manager Agent-Monitor/1.0 (+${env.appUrl}; read-only maintenance checks)`;
 
 /** SSRF-safe fetch with manual redirect validation and response size caps. */
 export async function safeFetch(input: string, options: SafeFetchOptions = {}): Promise<FetchResult> {

@@ -11,7 +11,6 @@ import {
   FileBarChart,
   Bell,
   Settings,
-  ShieldCheck,
   ScrollText,
   Menu,
   X,
@@ -92,11 +91,9 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2.5 border-b border-slate-200 px-5 dark:border-slate-800">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white shadow-sm">
-          <ShieldCheck className="h-4.5 w-4.5" />
-        </div>
+        <img src="/images/nexelt-logo-normal.svg" alt="Nexelt" className="h-8 w-auto" />
         <div>
-          <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">SiteGuard</p>
+          <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">Nexelt Website Manager Agent</p>
           <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-400">Maintenance OS</p>
         </div>
         <button
@@ -153,7 +150,7 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
             <Lock className="h-3 w-3 text-emerald-500" /> Read-only monitoring
           </div>
           <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
-            SiteGuard never modifies client websites. All changes are made by your team.
+            Nexelt Website Manager Agent never modifies client websites. All changes are made by your team.
           </p>
         </div>
       </div>
@@ -186,7 +183,7 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
           </button>
 
           <div className="flex min-w-0 items-center gap-2 text-sm">
-            <span className="hidden text-slate-400 sm:inline">SiteGuard</span>
+            <img src="/images/nexelt-logo-normal.svg" alt="Nexelt" className="hidden h-8 w-auto sm:inline" />
             <span className="hidden text-slate-300 sm:inline">/</span>
             <span className="truncate font-medium text-slate-700 dark:text-slate-200">{section}</span>
           </div>

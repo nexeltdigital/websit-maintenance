@@ -248,7 +248,7 @@ async function fetchWpIntegration(
     return null;
   }
 
-  const path = "/wp-json/siteguard/v1/status";
+  const path = "/wp-json/nexelt-website-manager-agent/v1/status";
   const url = `${ctx.origin}${path}`;
   const timestamp = new Date().toISOString();
   const signature = hmacSha256(`${timestamp}\n${path}`, secret);
@@ -256,8 +256,8 @@ async function fetchWpIntegration(
     timeoutMs: 20000,
     maxBytes: 1_000_000,
     headers: {
-      "X-SG-Timestamp": timestamp,
-      "X-SG-Signature": signature,
+      "X-NWMA-Timestamp": timestamp,
+      "X-NWMA-Signature": signature,
       Accept: "application/json",
     },
   });
@@ -268,7 +268,7 @@ async function fetchWpIntegration(
       "wordpress.integration",
       "wordpress",
       "WordPress integration",
-      `The SiteGuard WordPress plugin endpoint could not be reached (HTTP ${response.status || "error"}). ${response.error ?? ""}`.trim(),
+      `The Nexelt Website Manager Agent WordPress plugin endpoint could not be reached (HTTP ${response.status || "error"}). ${response.error ?? ""}`.trim(),
       { status: response.status, url }
     );
     return null;
@@ -563,7 +563,7 @@ export async function runLaravelAudit(ctx: ScanContext, detection: TechnologyDet
   const [up, health, probe, envFile, logFile] = await Promise.all([
     safeFetch(`${ctx.origin}/up`, { timeoutMs: 15000, maxBytes: 100_000 }),
     safeFetch(`${ctx.origin}/health`, { timeoutMs: 15000, maxBytes: 100_000 }),
-    safeFetch(`${ctx.origin}/siteguard-debug-probe-${Date.now().toString(36)}`, { timeoutMs: 15000, maxBytes: 300_000 }),
+    safeFetch(`${ctx.origin}/nexelt-website-manager-agent-debug-probe-${Date.now().toString(36)}`, { timeoutMs: 15000, maxBytes: 300_000 }),
     safeFetch(`${ctx.origin}/.env`, { timeoutMs: 15000, maxBytes: 100_000 }),
     safeFetch(`${ctx.origin}/storage/logs/laravel.log`, { timeoutMs: 15000, maxBytes: 100_000 }),
   ]);
@@ -775,7 +775,7 @@ export async function runCorePhpAudit(ctx: ScanContext, detection: TechnologyDet
       "php.forms_submission",
       "core-php",
       "Form submission",
-      "Forms were inventoried but not submitted. SiteGuard is read-only and does not create test submissions on production websites."
+      "Forms were inventoried but not submitted. Nexelt Website Manager Agent is read-only and does not create test submissions on production websites."
     );
   }
 

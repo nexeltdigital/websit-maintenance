@@ -1,8 +1,8 @@
 {
-  "name": "siteguard",
+  "name": "nexelt-website-manager-agent",
   "version": "1.0.0",
   "private": true,
-  "description": "SiteGuard - AI-powered website maintenance & monitoring platform",
+  "description": "Nexelt Website Manager Agent - AI-powered website maintenance & monitoring platform",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

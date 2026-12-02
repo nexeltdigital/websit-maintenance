@@ -331,7 +331,7 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
         details: (finding.details ?? {}) as Prisma.InputJsonValue,
         affectedUrl: finding.affectedUrl ?? null,
         scanId,
-        detectedBy: "SiteGuard scanner",
+        detectedBy: "Nexelt Website Manager Agent scanner",
       };
 
       const existing = await prisma.issue.findUnique({

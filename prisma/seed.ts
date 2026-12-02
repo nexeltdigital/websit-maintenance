@@ -14,7 +14,7 @@ const prisma = new PrismaClient();
  *  - Never creates fake scans, issues, scores or reports.
  */
 async function main() {
-  const email = (process.env.SEED_ADMIN_EMAIL ?? "admin@siteguard.local").trim().toLowerCase();
+  const email = (process.env.SEED_ADMIN_EMAIL ?? "admin@nexelt-website-manager-agent.local").trim().toLowerCase();
   const password = process.env.SEED_ADMIN_PASSWORD ?? "ChangeMe123!";
   const name = process.env.SEED_ADMIN_NAME ?? "Platform Admin";
 

@@ -69,7 +69,7 @@ export async function collectPageSnapshot(
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       userAgent:
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36 SiteGuard-Monitor/1.0",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36 Nexelt Website Manager Agent-Monitor/1.0",
       ignoreHTTPSErrors: true,
       acceptDownloads: false,
     });

@@ -377,7 +377,7 @@ async function callOpenAiCompatible(prompt: string, baseUrl: string, model?: str
         "Content-Type": "application/json",
         Authorization: `Bearer ${env.ai.apiKey}`,
         ...(env.ai.provider === "openrouter"
-          ? { "HTTP-Referer": env.appUrl, "X-Title": "SiteGuard" }
+          ? { "HTTP-Referer": env.appUrl, "X-Title": "Nexelt Website Manager Agent" }
           : {}),
       },
       body: JSON.stringify({

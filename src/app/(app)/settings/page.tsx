@@ -298,7 +298,7 @@ export default function SettingsPage() {
             </Card>
             <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-4 text-[11px] leading-relaxed text-brand-700 dark:border-brand-900 dark:bg-brand-950/20 dark:text-brand-300">
               <p className="flex items-center gap-1.5 font-semibold"><ShieldCheck className="h-3.5 w-3.5" /> Read-only by design</p>
-              <p className="mt-1">Scans only issue read-only HTTP requests and browser page loads. SiteGuard never writes to or modifies client websites. Unauthorized sites are rejected before any request is made.</p>
+              <p className="mt-1">Scans only issue read-only HTTP requests and browser page loads. Nexelt Website Manager Agent never writes to or modifies client websites. Unauthorized sites are rejected before any request is made.</p>
             </div>
           </div>
         </div>
@@ -307,7 +307,7 @@ export default function SettingsPage() {
       {tab === "ai" ? (
         <div className="mt-4 grid gap-4 xl:grid-cols-12">
           <Card className="xl:col-span-7">
-            <CardHeader title="AI provider" description="Optional. When disabled, SiteGuard uses a deterministic rule-based analysis with no external calls." />
+            <CardHeader title="AI provider" description="Optional. When disabled, Nexelt Website Manager Agent uses a deterministic rule-based analysis with no external calls." />
             <div className="grid gap-4 px-5 pb-5 pt-4 sm:grid-cols-2">
               <Field label="Provider" htmlFor="aiProvider" hint="API keys are read from the server environment only.">
                 <Select id="aiProvider" value={form.aiProvider} disabled={!isAdmin} onChange={(event) => patchForm("aiProvider", event.target.value)}>

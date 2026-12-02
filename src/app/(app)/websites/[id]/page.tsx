@@ -570,7 +570,7 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
             />
             <div className="flex flex-col gap-3 px-5 pb-5 pt-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-2xl text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                The plugin exposes a signed read-only endpoint. SiteGuard signs the request with HMAC-SHA256. The shared secret is shown only once and stored encrypted. Rotating it instantly invalidates the old secret.
+                The plugin exposes a signed read-only endpoint. Nexelt Website Manager Agent signs the request with HMAC-SHA256. The shared secret is shown only once and stored encrypted. Rotating it instantly invalidates the old secret.
               </p>
               <Button variant="outline" onClick={() => createIntegration.mutate()} loading={createIntegration.isPending}>
                 <KeyRound className="h-3.5 w-3.5" /> {website.hasIntegrationSecret ? "Rotate secret" : "Generate secret"}
@@ -815,7 +815,7 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
             </div>
             <p className="flex items-start gap-1.5 text-[10px] text-slate-400">
               <Lock className="mt-0.5 h-3 w-3 shrink-0" />
-              Store the secret in <code className="mx-0.5 rounded bg-slate-100 px-1 dark:bg-slate-800">wp-config.php</code> as SITEGUARD_SHARED_SECRET. Never commit it to source control.
+              Store the secret in <code className="mx-0.5 rounded bg-slate-100 px-1 dark:bg-slate-800">wp-config.php</code> as NEXELT-WEBSITE-MANAGER-AGENT_SHARED_SECRET. Never commit it to source control.
             </p>
           </div>
         ) : null}

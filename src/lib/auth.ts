@@ -4,7 +4,7 @@ import { env } from "./env";
 import { prisma } from "./db";
 import type { Role } from "@prisma/client";
 
-export const SESSION_COOKIE = "sg_session";
+export const SESSION_COOKIE = "nwma_session";
 
 export type SessionUser = {
   id: string;
@@ -24,8 +24,8 @@ export async function createSessionToken(user: SessionUser): Promise<string> {
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(user.id)
     .setIssuedAt()
-    .setIssuer("siteguard")
-    .setAudience("siteguard-web")
+    .setIssuer("nexelt-website-manager-agent")
+    .setAudience("nexelt-website-manager-agent-web")
     .setExpirationTime(`${env.authSessionHours}h`)
     .sign(secret);
 }
@@ -33,8 +33,8 @@ export async function createSessionToken(user: SessionUser): Promise<string> {
 export async function verifySessionToken(token: string): Promise<SessionUser | null> {
   try {
     const { payload } = await jwtVerify(token, secret, {
-      issuer: "siteguard",
-      audience: "siteguard-web",
+      issuer: "nexelt-website-manager-agent",
+      audience: "nexelt-website-manager-agent-web",
     });
     if (!payload.sub || !payload.email || !payload.role) return null;
     return {

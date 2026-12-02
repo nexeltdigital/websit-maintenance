@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Loader2, ArrowRight, LockKeyhole, Eye, EyeOff } from "lucide-react";
+import { Loader2, ArrowRight, LockKeyhole, Eye, EyeOff } from "lucide-react";
 import { api, errorMessage } from "@/lib/client-api";
 import { Button, Input, Field } from "@/components/ui/primitives";
 
@@ -39,11 +39,9 @@ export default function LoginPage() {
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(28,111,245,0.35),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(16,185,129,0.12),transparent_45%)]" />
         <div className="absolute inset-0 opacity-[0.12]" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.12) 1px, transparent 1px)", backgroundSize: "42px 42px" }} />
         <div className="relative z-10 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 shadow-lg shadow-brand-900/40">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
+          <img src="/images/nexelt-logo-normal.svg" alt="Nexelt" className="h-10 w-auto" />
           <div>
-            <p className="text-base font-bold tracking-tight">SiteGuard</p>
+            <p className="text-base font-bold tracking-tight">Nexelt Website Manager Agent</p>
             <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-slate-400">Website maintenance OS</p>
           </div>
         </div>
@@ -85,10 +83,8 @@ export default function LoginPage() {
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-2 lg:hidden">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-white">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
-            <span className="text-lg font-bold tracking-tight">SiteGuard</span>
+            <img src="/images/nexelt-logo-normal.svg" alt="Nexelt" className="h-9 w-auto" />
+            <span className="text-lg font-bold tracking-tight">Nexelt Website Manager Agent</span>
           </div>
 
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Welcome back</h2>
@@ -102,7 +98,7 @@ export default function LoginPage() {
                 id="email"
                 type="email"
                 autoComplete="email"
-                placeholder="admin@siteguard.local"
+                placeholder="admin@nexelt-website-manager-agent.local"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 required

@@ -162,7 +162,7 @@ export default function IssuesPage() {
       <PageHeader
         eyebrow="Maintenance queue"
         title="Issue management"
-        description="Verified findings across the portfolio. Assign work, discuss fixes and rescan to confirm resolution. SiteGuard never edits client websites."
+        description="Verified findings across the portfolio. Assign work, discuss fixes and rescan to confirm resolution. Nexelt Website Manager Agent never edits client websites."
         actions={
           <>
             <Badge className="border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-800 dark:bg-brand-950 dark:text-brand-300">

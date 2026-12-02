@@ -1,6 +1,6 @@
-# SiteGuard
+# Nexelt Website Manager Agent
 
-AI-assisted website maintenance and monitoring for agencies managing large client portfolios. SiteGuard inventories client websites, runs **read-only** technical audits, tracks issues through a maintenance workflow, produces white-label PDF/CSV reports and keeps an auditable record of every scan.
+AI-assisted website maintenance and monitoring for agencies managing large client portfolios. Nexelt Website Manager Agent inventories client websites, runs **read-only** technical audits, tracks issues through a maintenance workflow, produces white-label PDF/CSV reports and keeps an auditable record of every scan.
 
 > **Safety-first by design:** scans never write to, log in to, or modify a client website. A website must be explicitly authorized by an administrator before the scanner will make a single request to it.
 
@@ -152,7 +152,7 @@ copy .env.example .env      # Windows
 #    - CHROME_PATH if Chrome is not auto-detected
 
 # 4. Create the database (example)
-createdb siteguard
+createdb nexelt-website-manager-agent
 
 # 5. Generate Prisma client, apply migrations and seed
 npm run setup
@@ -164,7 +164,7 @@ npm run dev
 npm run worker
 ```
 
-Open <http://localhost:3000>. The seed creates an administrator from `SEED_ADMIN_*` (default `admin@siteguard.local` / `ChangeMe123!`). Change the password immediately outside local development.
+Open <http://localhost:3000>. The seed creates an administrator from `SEED_ADMIN_*` (default `admin@nexelt-website-manager-agent.local` / `ChangeMe123!`). Change the password immediately outside local development.
 
 ### Windows notes
 
@@ -338,14 +338,14 @@ Configure channels in **Settings → Notifications** and credentials in `.env`.
 
 The optional plugin adds facts that cannot be verified from outside: installed plugin versions and available updates, theme updates, PHP version, database size and backup freshness from a backup plugin filter.
 
-1. Open a WordPress website in SiteGuard.
+1. Open a WordPress website in Nexelt Website Manager Agent.
 2. Click **Generate secret** in the WordPress monitoring plugin section.
 3. Copy the secret immediately (it is shown once).
-4. Install `wordpress-plugin/siteguard-monitor.php`.
+4. Install `wordpress-plugin/nexelt-website-manager-agent-monitor.php`.
 5. Add to `wp-config.php`:
 
    ```php
-   define( 'SITEGUARD_SHARED_SECRET', 'the-secret-from-siteguard' );
+   define( 'NEXELT-WEBSITE-MANAGER-AGENT_SHARED_SECRET', 'the-secret-from-nexelt-website-manager-agent' );
    ```
 
 6. Activate the plugin.
@@ -353,12 +353,12 @@ The optional plugin adds facts that cannot be verified from outside: installed p
 Request contract:
 
 ```
-GET /wp-json/siteguard/v1/status
-X-SG-Timestamp: 2026-12-02T09:00:00.000Z
-X-SG-Signature: hex(hmac_sha256(secret, timestamp + "\n" + "/wp-json/siteguard/v1/status"))
+GET /wp-json/nexelt-website-manager-agent/v1/status
+X-NWMA-Timestamp: 2026-12-02T09:00:00.000Z
+X-NWMA-Signature: hex(hmac_sha256(secret, timestamp + "\n" + "/wp-json/nexelt-website-manager-agent/v1/status"))
 ```
 
-The plugin rejects requests older than five minutes, invalid signatures and replayed signatures. It only reads data and supports a `siteguard_backup_status` filter for backup integrations. The secret is encrypted at rest with AES-256-GCM.
+The plugin rejects requests older than five minutes, invalid signatures and replayed signatures. It only reads data and supports a `nexelt-website-manager-agent_backup_status` filter for backup integrations. The secret is encrypted at rest with AES-256-GCM.
 
 ---
 
@@ -381,7 +381,7 @@ The plugin rejects requests older than five minutes, invalid signatures and repl
 
 ## API overview
 
-All endpoints except `POST /api/auth/login` and `GET /api/health` require the `sg_session` cookie. Responses use JSON. Errors have the shape:
+All endpoints except `POST /api/auth/login` and `GET /api/health` require the `nwma_session` cookie. Responses use JSON. Errors have the shape:
 
 ```json
 { "error": { "message": "Human readable", "code": "machine_code", "details": {} } }
@@ -566,7 +566,7 @@ src/
     auth.ts, api.ts, settings.ts, notifications.ts, queue.ts, ...
   worker/                # BullMQ worker + scheduler
 wordpress-plugin/
-  siteguard-monitor.php  # optional signed read-only plugin
+  nexelt-website-manager-agent-monitor.php  # optional signed read-only plugin
 tests/                   # unit tests
 storage/                 # generated screenshots/reports (gitignored)
 ```
