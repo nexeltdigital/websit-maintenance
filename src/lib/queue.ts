@@ -16,6 +16,8 @@ function connection(): IORedis {
     globalForQueue.queueConnection = new IORedis(env.redisUrl, {
       maxRetriesPerRequest: null,
       enableReadyCheck: false,
+      connectTimeout: 5000,
+      lazyConnect: false,
     });
     globalForQueue.queueConnection.on("error", (err) => {
       console.error("[queue:redis]", err.message);
@@ -85,13 +87,18 @@ export async function ensureScheduler() {
 export async function getQueueStats() {
   try {
     const scan = getScanQueue();
-    const [waiting, active, completed, failed, delayed] = await Promise.all([
-      scan.getWaitingCount(),
-      scan.getActiveCount(),
-      scan.getCompletedCount(),
-      scan.getFailedCount(),
-      scan.getDelayedCount(),
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("queue stats timeout")), 4000));
+    const stats = await Promise.race([
+      Promise.all([
+        scan.getWaitingCount(),
+        scan.getActiveCount(),
+        scan.getCompletedCount(),
+        scan.getFailedCount(),
+        scan.getDelayedCount(),
+      ]),
+      timeout,
     ]);
+    const [waiting, active, completed, failed, delayed] = stats;
     return { waiting, active, completed, failed, delayed };
   } catch {
     return { waiting: 0, active: 0, completed: 0, failed: 0, delayed: 0 };
