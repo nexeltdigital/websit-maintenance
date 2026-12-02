@@ -42,7 +42,7 @@ import {
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useQueryParam } from "@/components/ui/use-query-param";
-import { cn, relativeTime, statusColor, technologyLabel } from "@/lib/utils";
+import { cn, relativeTime, statusColor, technologyLabel, toStringArray } from "@/lib/utils";
 
 type Developer = { id: string; name: string; email: string; role?: string };
 
@@ -146,7 +146,7 @@ function formFromWebsite(website: Website): FormState {
     frequency: website.frequency,
     assignedDeveloperId: website.assignedDeveloperId ?? "",
     notes: website.notes ?? "",
-    tags: Array.isArray(website.tags) ? (website.tags as string[]).join(", ") : "",
+    tags: toStringArray(website.tags).join(", "),
     authorized: website.authorized,
     monitoringEnabled: website.monitoringEnabled,
   };

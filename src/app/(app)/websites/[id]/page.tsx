@@ -57,7 +57,7 @@ import {
   Textarea,
 } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/modal";
-import { cn, formatDateTime, formatDuration, healthColor, relativeTime, severityColor, statusColor, technologyLabel } from "@/lib/utils";
+import { cn, formatDateTime, formatDuration, healthColor, relativeTime, severityColor, statusColor, technologyLabel, toStringArray } from "@/lib/utils";
 
 type Developer = { id: string; name: string; email: string; role?: string };
 
@@ -386,8 +386,8 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5 border-t border-slate-200 px-5 py-3 dark:border-slate-800">
-            {Array.isArray(website.tags) && website.tags.length > 0 ? (website.tags as string[]).map((tag) => (
-              <Badge key={String(tag)} className="border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">{String(tag)}</Badge>
+            {toStringArray(website.tags).length > 0 ? toStringArray(website.tags).map((tag) => (
+              <Badge key={tag} className="border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">{tag}</Badge>
             )) : <span className="text-[10px] text-slate-400">No tags</span>}
           </div>
           {latest?.screenshotPath ? (

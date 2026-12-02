@@ -1,5 +1,5 @@
 // Nexelt Website Manager Agent database schema
-// PostgreSQL + Prisma. All timestamps are UTC.
+// MySQL + Prisma. All timestamps are UTC.
 
 generator client {
   provider = "prisma-client-js"
@@ -163,7 +163,7 @@ model Website {
   monitoringEnabled   Boolean       @default(true)
   healthScore         Int?
   notes               String?
-  tags                Json          @default(dbgenerated("(JSON_ARRAY())"))
+  tags                Json          @default("[]")
 
   lastScanAt          DateTime?
   nextScanAt          DateTime?
@@ -178,9 +178,9 @@ model Website {
   // Intelligence / baseline
   baseline            Json?
   baselineUpdatedAt   DateTime?
-  scanExclusions      Json          @default(dbgenerated("(JSON_ARRAY())"))
-  acceptedIssueKeys   Json          @default(dbgenerated("(JSON_ARRAY())"))
-  importantPages      Json          @default(dbgenerated("(JSON_ARRAY())"))
+  scanExclusions      Json      @default("[]")
+  acceptedIssueKeys   Json      @default("[]")
+  importantPages      Json      @default("[]")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

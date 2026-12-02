@@ -149,6 +149,15 @@ export function csvEscape(value: unknown): string {
   return str;
 }
 
+export function toStringArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string");
+  if (typeof value === "string") {
+    try { const parsed = JSON.parse(value); if (Array.isArray(parsed)) return parsed.filter((v): v is string => typeof v === "string"); } catch {}
+    return value.split(/[,;|]/).map((s) => s.trim()).filter(Boolean);
+  }
+  return [];
+}
+
 export function toCsv(rows: Record<string, unknown>[], columns?: string[]): string {
   if (rows.length === 0) return columns?.join(",") ?? "";
   const headers = columns ?? Object.keys(rows[0]);
