@@ -1,0 +1,388 @@
+// SiteGuard database schema
+// PostgreSQL + Prisma. All timestamps are UTC.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DEVELOPER
+  VIEWER
+}
+
+enum Technology {
+  WORDPRESS
+  ELEMENTOR
+  WOOCOMMERCE
+  LARAVEL
+  CORE_PHP
+  STATIC
+  OTHER
+}
+
+enum WebsiteStatus {
+  HEALTHY
+  WARNING
+  CRITICAL
+  DOWN
+  UNKNOWN
+}
+
+enum ScanFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  MANUAL
+}
+
+enum ScanStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  PARTIAL
+}
+
+enum ScanTrigger {
+  MANUAL
+  SCHEDULED
+  RETRY
+}
+
+enum CheckStatus {
+  PASS
+  FAIL
+  WARN
+  INFO
+  SKIP
+  ERROR
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum IssueStatus {
+  OPEN
+  IN_PROGRESS
+  FIXED
+  IGNORED
+}
+
+enum ReportType {
+  PORTFOLIO
+  CLIENT
+  WEBSITE
+  DAILY
+  WEEKLY
+}
+
+enum ReportFormat {
+  PDF
+  CSV
+  JSON
+}
+
+enum NotificationType {
+  SITE_DOWN
+  SSL_EXPIRY
+  SECURITY
+  CRITICAL_ISSUE
+  PERF_DEGRADATION
+  SCAN_FAILURE
+  SCAN_COMPLETED
+  DAILY_SUMMARY
+}
+
+enum IssueEventType {
+  CREATED
+  REOPENED
+  STATUS_CHANGED
+  ASSIGNED
+  COMMENT
+  RESCAN
+  UPDATED
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String
+  passwordHash  String
+  role          Role     @default(DEVELOPER)
+  active        Boolean  @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  assignedWebsites Website[]       @relation("WebsiteAssignee")
+  assignedIssues   Issue[]         @relation("IssueAssignee")
+  comments         IssueComment[]
+  events           IssueEvent[]
+  scans            Scan[]
+  reports          Report[]
+  auditLogs        AuditLog[]
+
+  @@index([role])
+}
+
+model Website {
+  id                  String        @id @default(cuid())
+  name                String
+  url                 String
+  clientName          String
+  technology          Technology    @default(OTHER)
+  hostingProvider     String?
+  serverType          String?
+  frequency           ScanFrequency @default(WEEKLY)
+  assignedDeveloperId String?
+  status              WebsiteStatus @default(UNKNOWN)
+  authorized          Boolean       @default(false)
+  monitoringEnabled   Boolean       @default(true)
+  healthScore         Int?
+  notes               String?
+  tags                String[]      @default([])
+
+  lastScanAt          DateTime?
+  nextScanAt          DateTime?
+  lastScanStatus      ScanStatus?
+  sslExpiresAt        DateTime?
+  responseTimeMs      Int?
+
+  // Optional signed integration with the SiteGuard WordPress plugin.
+  wpIntegrationEnabled Boolean @default(false)
+  integrationSecretEnc String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignedDeveloper User?          @relation("WebsiteAssignee", fields: [assignedDeveloperId], references: [id], onDelete: SetNull)
+  scans             Scan[]
+  issues            Issue[]
+  checkResults      CheckResult[]
+  reports           Report[]
+  notifications     Notification[]
+  scanJobs          ScanJob[]
+
+  @@unique([url])
+  @@index([clientName])
+  @@index([technology])
+  @@index([status])
+  @@index([nextScanAt])
+  @@index([assignedDeveloperId])
+}
+
+model Scan {
+  id              String      @id @default(cuid())
+  websiteId       String
+  triggeredById   String?
+  trigger         ScanTrigger  @default(MANUAL)
+  status          ScanStatus   @default(QUEUED)
+  progress        Int          @default(0)
+  currentStep     String?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  durationMs      Int?
+  healthScore     Int?
+  error           String?
+  summary         Json?
+  metrics         Json?
+  screenshotPath  String?
+
+  performanceScore    Int?
+  accessibilityScore  Int?
+  seoScore            Int?
+  bestPracticesScore  Int?
+  lcpMs               Int?
+  cls                 Float?
+  inpMs               Int?
+  ttfbMs              Int?
+  pageLoadMs          Int?
+
+  createdAt DateTime @default(now())
+
+  website     Website       @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  triggeredBy User?         @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  checks      CheckResult[]
+  issues      Issue[]
+
+  @@index([websiteId, createdAt])
+  @@index([status])
+}
+
+model CheckResult {
+  id        String      @id @default(cuid())
+  scanId    String
+  websiteId String
+  key       String
+  category  String
+  label     String
+  status    CheckStatus
+  severity  Severity?
+  message   String
+  details   Json?
+  createdAt DateTime    @default(now())
+
+  scan    Scan    @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([scanId])
+  @@index([websiteId, key])
+}
+
+model Issue {
+  id               String      @id @default(cuid())
+  websiteId        String
+  scanId           String?
+  fingerprint      String
+  checkKey         String
+  title            String
+  description      String
+  severity         Severity
+  category         String
+  affectedUrl      String?
+  evidence         Json?
+  screenshotPath   String?
+  aiRecommendation String?
+  aiRootCause      String?
+  assignedDeveloperId String?
+  status           IssueStatus @default(OPEN)
+  resolutionNotes  String?
+  detectedAt       DateTime    @default(now())
+  lastSeenAt       DateTime    @default(now())
+  fixedAt          DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  website           Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  scan              Scan?   @relation(fields: [scanId], references: [id], onDelete: SetNull)
+  assignedDeveloper User?   @relation("IssueAssignee", fields: [assignedDeveloperId], references: [id], onDelete: SetNull)
+  comments          IssueComment[]
+  events            IssueEvent[]
+  notifications     Notification[]
+
+  @@unique([websiteId, fingerprint])
+  @@index([status])
+  @@index([severity])
+  @@index([assignedDeveloperId])
+  @@index([websiteId, status])
+  @@index([detectedAt])
+}
+
+model IssueComment {
+  id        String   @id @default(cuid())
+  issueId   String
+  userId    String
+  body      String
+  createdAt DateTime @default(now())
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([issueId, createdAt])
+}
+
+model IssueEvent {
+  id        String         @id @default(cuid())
+  issueId   String
+  userId    String?
+  type      IssueEventType
+  message   String
+  meta      Json?
+  createdAt DateTime       @default(now())
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([issueId, createdAt])
+}
+
+model Report {
+  id          String       @id @default(cuid())
+  type        ReportType
+  format      ReportFormat
+  title       String
+  websiteId   String?
+  clientName  String?
+  periodStart DateTime?
+  periodEnd   DateTime?
+  filePath    String?
+  fileSize    Int?
+  data        Json?
+  createdById String?
+  createdAt   DateTime     @default(now())
+
+  website   Website? @relation(fields: [websiteId], references: [id], onDelete: SetNull)
+  createdBy User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([type, createdAt])
+  @@index([websiteId])
+}
+
+model Notification {
+  id        String             @id @default(cuid())
+  type      NotificationType
+  severity  Severity           @default(MEDIUM)
+  title     String
+  message   String
+  websiteId String?
+  issueId   String?
+  channel   String             @default("in_app")
+  read      Boolean            @default(false)
+  sentAt    DateTime?
+  createdAt DateTime           @default(now())
+
+  website Website? @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  issue   Issue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
+
+  @@index([read, createdAt])
+  @@index([websiteId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  meta      Json?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId])
+  @@index([entity, entityId])
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model ScanJob {
+  id        String   @id @default(cuid())
+  websiteId String
+  jobId     String?
+  status    String   @default("queued")
+  trigger   ScanTrigger @default(MANUAL)
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+}
