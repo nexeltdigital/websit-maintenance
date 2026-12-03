@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { cn, healthRing } from "@/lib/utils";
 
 /* ------------------------------ Button ------------------------------ */
@@ -153,10 +153,24 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
 Input.displayName = "Input";
 
 export const Select = forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
-  ({ className, children, ...props }, ref) => (
-    <select ref={ref} className={cn("input-base appearance-none pr-8", className)} {...props}>
-      {children}
-    </select>
+  ({ className, children, disabled, ...props }, ref) => (
+    <div className={cn("relative", className)}>
+      <select
+        ref={ref}
+        disabled={disabled}
+        className="input-base w-full appearance-none pr-8"
+        {...props}
+      >
+        {children}
+      </select>
+      <ChevronDown
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500",
+          disabled && "opacity-50"
+        )}
+      />
+    </div>
   )
 );
 Select.displayName = "Select";
