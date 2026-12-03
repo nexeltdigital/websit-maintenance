@@ -1,0 +1,48 @@
+﻿# Render Background Worker for Nexelt Website Manager Agent scans.
+# Deploy this as a Render "Background Worker" (Docker) service.
+# It connects to the same DATABASE_URL/REDIS_URL as the Hostinger web app.
+
+FROM node:22-bookworm-slim
+
+ENV NODE_ENV=production \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+WORKDIR /app
+
+# Install OS dependencies needed by Playwright Chromium.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    fonts-liberation \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libatk1.0-0 \
+    libcups2 \
+    libdbus-1-3 \
+    libdrm2 \
+    libgbm1 \
+    libgtk-3-0 \
+    libnspr4 \
+    libnss3 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxkbcommon0 \
+    libxrandr2 \
+    xdg-utils \
+    wget \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+
+COPY prisma ./prisma
+COPY tsconfig.json ./
+COPY src ./src
+COPY public ./public
+COPY scripts ./scripts
+
+RUN npx prisma generate
+RUN npx playwright-core install chromium
+
+# Resolve Chrome path at runtime (Playwright version may vary).
+CMD ["sh", "-c", "export CHROME_PATH=${CHROME_PATH:-$(find /ms-playwright -name chrome -type f | head -1)}; exec npm run worker"]

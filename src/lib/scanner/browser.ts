@@ -16,11 +16,36 @@ const CHROME_CANDIDATES = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ];
 
+function findPlaywrightChromium(): string | undefined {
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    "/ms-playwright",
+    path.join(process.env.HOME ?? "", ".cache", "ms-playwright"),
+  ].filter((v): v is string => Boolean(v));
+  for (const root of roots) {
+    try {
+      for (const entry of fs.readdirSync(root)) {
+        if (!entry.startsWith("chromium")) continue;
+        for (const bin of [
+          "chrome-linux/chrome",
+          "chrome-linux64/chrome",
+          "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+          "chrome-win/chrome.exe",
+        ]) {
+          const candidate = path.join(root, entry, bin);
+          if (fs.existsSync(candidate)) return candidate;
+        }
+      }
+    } catch {}
+  }
+  return undefined;
+}
+
 export function resolveChromePath(): string | undefined {
   for (const candidate of CHROME_CANDIDATES) {
     if (candidate && fs.existsSync(candidate)) return candidate;
   }
-  return undefined;
+  return findPlaywrightChromium();
 }
 
 function isBlockedBrowserHost(hostname: string): boolean {

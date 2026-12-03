@@ -1,0 +1,24 @@
+﻿services:
+  - type: worker
+    name: nexelt-scan-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile.worker
+    plan: starter
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+      - key: APP_ENCRYPTION_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: LIGHTHOUSE_ENABLED
+        value: "true"
+      - key: SCAN_SCREENSHOTS
+        value: "true"
