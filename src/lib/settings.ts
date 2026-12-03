@@ -12,6 +12,10 @@ export type PlatformSettings = {
   dailyDigest: boolean;
   maintenanceWindow: string;
   defaultFrequency: string;
+  /** Preferred daily/weekly/monthly scan time in HH:MM (24h). Empty = rolling schedule. */
+  scheduledScanTime: string;
+  /** IANA timezone for scheduledScanTime, e.g. "Asia/Kolkata". */
+  scanTimezone: string;
 };
 
 export const defaultSettings: PlatformSettings = {
@@ -26,6 +30,8 @@ export const defaultSettings: PlatformSettings = {
   dailyDigest: false,
   maintenanceWindow: "",
   defaultFrequency: "WEEKLY",
+  scheduledScanTime: "08:00",
+  scanTimezone: "Asia/Kolkata",
 };
 
 export async function getSettings(): Promise<PlatformSettings> {

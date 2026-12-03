@@ -174,22 +174,108 @@ export function normalizeUrlInput(input: string): string {
   return url.replace(/\/+$/, "");
 }
 
-export function nextScanFromFrequency(frequency: string, from = new Date()): Date | null {
-  const next = new Date(from);
+type ScanScheduleOptions = {
+  /** Preferred local time as HH:MM (24h). Empty/invalid = rolling from `from`. */
+  time?: string | null;
+  /** IANA timezone for `time`, e.g. "Asia/Kolkata". Falls back to UTC. */
+  timezone?: string | null;
+};
+
+function parseHHMM(value?: string | null): { hour: number; minute: number } | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((value ?? "").trim());
+  if (!match) return null;
+  return { hour: Number(match[1]), minute: Number(match[2]) };
+}
+
+function safeTimeZone(timeZone?: string | null): string {
+  const tz = (timeZone ?? "").trim() || "UTC";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz }).format(new Date());
+    return tz;
+  } catch {
+    return "UTC";
+  }
+}
+
+function zonedParts(date: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? "0");
+  return { year: get("year"), month: get("month"), day: get("day"), hour: get("hour") % 24, minute: get("minute"), second: get("second") };
+}
+
+/** Convert a local time in `timeZone` to a UTC Date. Refines once for DST edges. */
+function zonedTimeToUtc(year: number, month: number, day: number, hour: number, minute: number, timeZone: string): Date {
+  let utcMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+  for (let i = 0; i < 2; i++) {
+    const got = zonedParts(new Date(utcMs), timeZone);
+    const gotMs = Date.UTC(got.year, got.month - 1, got.day, got.hour, got.minute, got.second);
+    const wantMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+    const diff = wantMs - gotMs;
+    if (diff === 0) break;
+    utcMs += diff;
+  }
+  return new Date(utcMs);
+}
+
+function addCalendarPeriod(year: number, month: number, day: number, frequency: string): { year: number; month: number; day: number } {
+  const base = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
   switch (frequency) {
     case "DAILY":
-      next.setDate(next.getDate() + 1);
+      base.setUTCDate(base.getUTCDate() + 1);
       break;
     case "WEEKLY":
-      next.setDate(next.getDate() + 7);
+      base.setUTCDate(base.getUTCDate() + 7);
       break;
     case "MONTHLY":
-      next.setMonth(next.getMonth() + 1);
+      base.setUTCMonth(base.getUTCMonth() + 1);
       break;
-    default:
-      return null;
   }
-  return next;
+  return { year: base.getUTCFullYear(), month: base.getUTCMonth() + 1, day: base.getUTCDate() };
+}
+
+/**
+ * Compute next scan time. If `opts.time` (HH:MM) is set, schedules at that
+ * local time in `opts.timezone` (IANA), advancing by frequency until it is in
+ * the future relative to `from`. Without a preferred time, preserves the old
+ * rolling behavior (now + 1 day/week/month).
+ */
+export function nextScanFromFrequency(frequency: string, from = new Date(), opts?: ScanScheduleOptions): Date | null {
+  if (!["DAILY", "WEEKLY", "MONTHLY"].includes(frequency)) return null;
+
+  const preferred = parseHHMM(opts?.time);
+  if (!preferred) {
+    const next = new Date(from);
+    switch (frequency) {
+      case "DAILY":
+        next.setDate(next.getDate() + 1);
+        break;
+      case "WEEKLY":
+        next.setDate(next.getDate() + 7);
+        break;
+      case "MONTHLY":
+        next.setMonth(next.getMonth() + 1);
+        break;
+    }
+    return next;
+  }
+
+  const tz = safeTimeZone(opts?.timezone);
+  const fromParts = zonedParts(from, tz);
+  let candidate = zonedTimeToUtc(fromParts.year, fromParts.month, fromParts.day, preferred.hour, preferred.minute, tz);
+  if (candidate.getTime() <= from.getTime()) {
+    const nextDay = addCalendarPeriod(fromParts.year, fromParts.month, fromParts.day, frequency);
+    candidate = zonedTimeToUtc(nextDay.year, nextDay.month, nextDay.day, preferred.hour, preferred.minute, tz);
+  }
+  return candidate;
 }
 
 export function cnStatusFromScore(score: number): "HEALTHY" | "WARNING" | "CRITICAL" {

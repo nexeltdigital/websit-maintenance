@@ -54,6 +54,8 @@ type PlatformSettings = {
   dailyDigest: boolean;
   maintenanceWindow: string;
   defaultFrequency: string;
+  scheduledScanTime: string;
+  scanTimezone: string;
 };
 
 type Runtime = {
@@ -172,6 +174,8 @@ export default function SettingsPage() {
       dailyDigest: form.dailyDigest,
       maintenanceWindow: form.maintenanceWindow,
       defaultFrequency: form.defaultFrequency,
+      scheduledScanTime: form.scheduledScanTime,
+      scanTimezone: form.scanTimezone,
     } as Partial<PlatformSettings>);
   }
 
@@ -272,8 +276,16 @@ export default function SettingsPage() {
                   {["DAILY", "WEEKLY", "MONTHLY", "MANUAL"].map((value) => <option key={value} value={value}>{value.charAt(0) + value.slice(1).toLowerCase()}</option>)}
                 </Select>
               </Field>
-              <Field label="Maintenance window" htmlFor="maintenanceWindow" hint="Free text shown to the team, e.g. Sundays 02:00–04:00 UTC.">
-                <Input id="maintenanceWindow" value={form.maintenanceWindow} disabled={!isAdmin} onChange={(event) => patchForm("maintenanceWindow", event.target.value)} placeholder="Sundays 02:00–04:00 UTC" />
+              <Field label="Scheduled scan time" htmlFor="scheduledScanTime" hint="Daily/weekly/monthly scans run at this time. Leave empty for rolling 24h scheduling.">
+                <Input id="scheduledScanTime" type="time" value={form.scheduledScanTime} disabled={!isAdmin} onChange={(event) => patchForm("scheduledScanTime", event.target.value)} />
+              </Field>
+              <Field label="Scan timezone" htmlFor="scanTimezone" hint="IANA timezone used for the scheduled scan time.">
+                <Select id="scanTimezone" value={form.scanTimezone} disabled={!isAdmin} onChange={(event) => patchForm("scanTimezone", event.target.value)}>
+                  {["Asia/Kolkata","UTC","Asia/Dubai","Europe/London","America/New_York","America/Los_Angeles","Asia/Singapore","Australia/Sydney"].map((tz) => <option key={tz} value={tz}>{tz}</option>)}
+                </Select>
+              </Field>
+              <Field label="Maintenance window" htmlFor="maintenanceWindow" hint="Free text shown to the team, e.g. Sundays 02:00-04:00 UTC.">
+                <Input id="maintenanceWindow" value={form.maintenanceWindow} disabled={!isAdmin} onChange={(event) => patchForm("maintenanceWindow", event.target.value)} placeholder="Sundays 02:00-04:00 UTC" />
               </Field>
             </div>
           </Card>

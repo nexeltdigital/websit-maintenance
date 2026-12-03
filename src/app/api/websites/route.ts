@@ -4,6 +4,7 @@ import { requireUser, HttpError } from "@/lib/auth";
 import { handleApiError, ok, readJson, clientIp, getPagination } from "@/lib/api";
 import { websiteCreateSchema } from "@/lib/validation";
 import { normalizeUrlInput, nextScanFromFrequency } from "@/lib/utils";
+import { getSettings } from "@/lib/settings";
 import { encryptSecret } from "@/lib/crypto";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
@@ -115,6 +116,8 @@ export async function POST(request: Request) {
     if (existing) throw new HttpError(409, "A website with this URL already exists.", "duplicate_url");
 
     const isAdmin = user.role === "ADMIN";
+    const settings = await getSettings();
+    const scheduleOpts = { time: settings.scheduledScanTime, timezone: settings.scanTimezone };
     const website = await prisma.website.create({
       data: {
         name: data.name,
@@ -137,7 +140,7 @@ export async function POST(request: Request) {
         paymentGatewayUrl: data.paymentGatewayUrl
           ? normalizeUrlInput(data.paymentGatewayUrl)
           : null,
-        nextScanAt: data.frequency === "MANUAL" ? null : nextScanFromFrequency(data.frequency),
+        nextScanAt: data.frequency === "MANUAL" ? null : nextScanFromFrequency(data.frequency, new Date(), scheduleOpts),
       },
     });
 

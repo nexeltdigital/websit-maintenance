@@ -22,6 +22,7 @@ import { env } from "@/lib/env";
 import { SCAN_QUEUE } from "@/lib/queue";
 import { runScan } from "@/lib/scanner/runner";
 import { nextScanFromFrequency } from "@/lib/utils";
+import { getSettings } from "@/lib/settings";
 import { logger } from "./logger";
 
 const MAX_SCANS = Math.max(1, Number.parseInt(process.env.WORKER_ONCE_MAX ?? "2", 10) || 2);
@@ -40,6 +41,8 @@ async function requeueStaleScans(): Promise<void> {
 
 async function scheduleDueScans(): Promise<void> {
   const now = new Date();
+  const settings = await getSettings().catch(() => null);
+  const scheduleOpts = { time: settings?.scheduledScanTime, timezone: settings?.scanTimezone };
   const due = await prisma.website.findMany({
     where: {
       authorized: true,
@@ -60,7 +63,7 @@ async function scheduleDueScans(): Promise<void> {
       });
       await prisma.website.update({
         where: { id: website.id },
-        data: { nextScanAt: nextScanFromFrequency(website.frequency, now), lastScanStatus: "QUEUED" },
+        data: { nextScanAt: nextScanFromFrequency(website.frequency, now, scheduleOpts), lastScanStatus: "QUEUED" },
       });
       await prisma.scanJob.create({
         data: { websiteId: website.id, jobId: scan.id, status: "queued", trigger: "SCHEDULED" },

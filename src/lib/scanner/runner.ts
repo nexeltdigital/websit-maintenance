@@ -577,7 +577,7 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
           lastScanStatus: scanStatus,
           sslExpiresAt: ctx.ssl?.expiresAt ? new Date(ctx.ssl.expiresAt) : website.sslExpiresAt,
           responseTimeMs: homepageTimeMs,
-          nextScanAt: nextScanFromFrequency(website.frequency),
+          nextScanAt: nextScanFromFrequency(website.frequency, new Date(), { time: settings.scheduledScanTime, timezone: settings.scanTimezone }),
         },
       }),
     ]);

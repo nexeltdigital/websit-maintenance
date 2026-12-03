@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { handleApiError, ok, fail, clientIp } from "@/lib/api";
 import { normalizeTechnology, normalizeFrequency } from "@/lib/validation";
 import { nextScanFromFrequency, normalizeUrlInput, toCsv } from "@/lib/utils";
+import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 
 export const runtime = "nodejs";
@@ -108,6 +109,8 @@ export async function POST(request: Request) {
     const existingWebsites = await prisma.website.findMany({ select: { id: true, url: true } });
     const existingByUrl = new Map(existingWebsites.map((w) => [w.url, w.id]));
 
+    const settings = await getSettings();
+    const scheduleOpts = { time: settings.scheduledScanTime, timezone: settings.scanTimezone };
     const errors: { row: number; message: string }[] = [];
     let created = 0;
     let updated = 0;
@@ -177,7 +180,7 @@ export async function POST(request: Request) {
             assignedDeveloperId,
             notes: row.notes || null,
             tags,
-            nextScanAt: frequency === "MANUAL" ? null : nextScanFromFrequency(frequency),
+            nextScanAt: frequency === "MANUAL" ? null : nextScanFromFrequency(frequency, new Date(), scheduleOpts),
           },
         });
         updated += 1;
@@ -196,7 +199,7 @@ export async function POST(request: Request) {
             tags,
             authorized: authorize,
             monitoringEnabled: true,
-            nextScanAt: frequency === "MANUAL" ? null : nextScanFromFrequency(frequency),
+            nextScanAt: frequency === "MANUAL" ? null : nextScanFromFrequency(frequency, new Date(), scheduleOpts),
           },
         });
         existingByUrl.set(url, website.id);

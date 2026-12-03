@@ -98,6 +98,8 @@ export const settingsSchema = z.object({
   dailyDigest: z.boolean().optional(),
   maintenanceWindow: z.string().max(120).optional(),
   defaultFrequency: z.enum(frequencies).optional(),
+  scheduledScanTime: z.string().regex(/^$|^([01]\d|2[0-3]):([0-5]\d)$/, "Use HH:MM (24h) or leave empty").optional(),
+  scanTimezone: z.string().max(80).optional(),
 });
 
 export function normalizeTechnology(value?: string | null): (typeof technologies)[number] {

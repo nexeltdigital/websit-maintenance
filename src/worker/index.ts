@@ -45,6 +45,8 @@ async function enqueueDueScans(): Promise<void> {
   const now = new Date();
   const expired = await expireStaleScans();
   if (expired > 0) logger.info(`Expired ${expired} stale scan(s)`);
+  const settings = await getSettings().catch(() => null);
+  const scheduleOpts = { time: settings?.scheduledScanTime, timezone: settings?.scanTimezone };
 
   const due = await prisma.website.findMany({
     where: {
@@ -67,7 +69,7 @@ async function enqueueDueScans(): Promise<void> {
 
   for (const [index, website] of due.entries()) {
     try {
-      const next = nextScanFromFrequency(website.frequency, now);
+      const next = nextScanFromFrequency(website.frequency, now, scheduleOpts);
       const scan = await prisma.scan.create({
         data: {
           websiteId: website.id,

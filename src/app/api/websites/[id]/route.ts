@@ -3,6 +3,7 @@ import { requireUser, HttpError } from "@/lib/auth";
 import { handleApiError, ok, readJson, clientIp } from "@/lib/api";
 import { websiteUpdateSchema } from "@/lib/validation";
 import { normalizeUrlInput, nextScanFromFrequency } from "@/lib/utils";
+import { getSettings } from "@/lib/settings";
 import { encryptSecret } from "@/lib/crypto";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
@@ -67,8 +68,11 @@ export async function PATCH(request: Request, { params }: Params) {
     if (data.hostingProvider !== undefined) update.hostingProvider = data.hostingProvider;
     if (data.serverType !== undefined) update.serverType = data.serverType;
     if (data.frequency !== undefined) {
+      const settings = await getSettings();
       update.frequency = data.frequency;
-      update.nextScanAt = data.frequency === "MANUAL" ? null : nextScanFromFrequency(data.frequency);
+      update.nextScanAt = data.frequency === "MANUAL"
+        ? null
+        : nextScanFromFrequency(data.frequency, new Date(), { time: settings.scheduledScanTime, timezone: settings.scanTimezone });
     }
     if (data.assignedDeveloperId !== undefined) update.assignedDeveloperId = data.assignedDeveloperId || null;
     if (data.notes !== undefined) update.notes = data.notes;
