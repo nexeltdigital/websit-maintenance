@@ -4,6 +4,7 @@ import { handleApiError, ok } from "@/lib/api";
 import { getQueueStats } from "@/lib/queue";
 import { getAiConfigSummary } from "@/lib/ai";
 import { getSettings } from "@/lib/settings";
+import { computeNps } from "@/lib/client-signals";
 
 function dayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -39,6 +40,10 @@ export async function GET() {
       needsReview,
       recurringIssues,
       fixedForMttr,
+      clientRumSamples,
+      clientFeedbackScores,
+      openBugReports,
+      recentClientFeedback,
     ] = await Promise.all([
       prisma.website.count(),
       prisma.website.groupBy({ by: ["status"], _count: { _all: true } }),
@@ -100,6 +105,25 @@ export async function GET() {
       prisma.issue.count({ where: { reviewStatus: "NEEDS_REVIEW", status: { in: ["OPEN", "IN_PROGRESS"] } } }),
       prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, occurrenceCount: { gte: 3 } } }),
       prisma.issue.findMany({ where: { status: "FIXED", fixedAt: { not: null } }, select: { detectedAt: true, fixedAt: true }, take: 500, orderBy: { fixedAt: "desc" } }),
+      prisma.rumMetric.count({ where: { createdAt: { gte: trendStart } } }),
+      prisma.feedbackResponse.findMany({
+        where: { createdAt: { gte: trendStart } },
+        select: { score: true },
+        take: 2000,
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.bugReport.count({ where: { status: "OPEN" } }),
+      prisma.feedbackResponse.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: {
+          id: true,
+          score: true,
+          comment: true,
+          createdAt: true,
+          website: { select: { id: true, name: true } },
+        },
+      }),
     ]);
 
     const statusCounts = Object.fromEntries(statusGroups.map((g) => [g.status, g._count._all]));
@@ -161,6 +185,10 @@ export async function GET() {
         needsReview,
         recurringIssues,
         avgMttrDays,
+        clientRumSamples,
+        nps: computeNps(clientFeedbackScores.map((response) => response.score)),
+        feedbackResponses: clientFeedbackScores.length,
+        openBugReports,
       },
       healthDistribution: statusGroups.map((g) => ({ name: g.status, value: g._count._all })),
       technologyDistribution: technologyGroups.map((g) => ({ name: g.technology, value: g._count._all })),
@@ -175,6 +203,7 @@ export async function GET() {
       recentIssues,
       recentScans,
       topProblemSites,
+      recentClientFeedback,
       queue,
       aiBrief: aiSummary
         ? { ...aiSummary, source: "latest scan", scanDate: latestScanWithAi?.createdAt, websiteId: latestScanWithAi?.websiteId }

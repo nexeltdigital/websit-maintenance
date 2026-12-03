@@ -1,4 +1,4 @@
-﻿-- CreateTable
+-- CreateTable
 CREATE TABLE `User` (
     `id` VARCHAR(191) NOT NULL,
     `email` VARCHAR(191) NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE `Website` (
     `authorized` BOOLEAN NOT NULL DEFAULT false,
     `monitoringEnabled` BOOLEAN NOT NULL DEFAULT true,
     `healthScore` INTEGER NULL,
-    `notes` VARCHAR(191) NULL,
+    `notes` TEXT NULL,
     `tags` JSON NOT NULL,
     `lastScanAt` DATETIME(3) NULL,
     `nextScanAt` DATETIME(3) NULL,
@@ -44,6 +44,9 @@ CREATE TABLE `Website` (
     `scanExclusions` JSON NOT NULL,
     `acceptedIssueKeys` JSON NOT NULL,
     `importantPages` JSON NOT NULL,
+    `publicKey` VARCHAR(191) NULL,
+    `paymentGatewayName` VARCHAR(191) NULL,
+    `paymentGatewayUrl` VARCHAR(191) NULL,
     `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `updatedAt` DATETIME(3) NOT NULL,
 
@@ -53,6 +56,7 @@ CREATE TABLE `Website` (
     INDEX `Website_nextScanAt_idx`(`nextScanAt`),
     INDEX `Website_assignedDeveloperId_idx`(`assignedDeveloperId`),
     UNIQUE INDEX `Website_url_key`(`url`),
+    UNIQUE INDEX `Website_publicKey_key`(`publicKey`),
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
@@ -64,12 +68,12 @@ CREATE TABLE `Scan` (
     `trigger` ENUM('MANUAL', 'SCHEDULED', 'RETRY') NOT NULL DEFAULT 'MANUAL',
     `status` ENUM('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'PARTIAL') NOT NULL DEFAULT 'QUEUED',
     `progress` INTEGER NOT NULL DEFAULT 0,
-    `currentStep` VARCHAR(191) NULL,
+    `currentStep` TEXT NULL,
     `startedAt` DATETIME(3) NULL,
     `finishedAt` DATETIME(3) NULL,
     `durationMs` INTEGER NULL,
     `healthScore` INTEGER NULL,
-    `error` VARCHAR(191) NULL,
+    `error` TEXT NULL,
     `summary` JSON NULL,
     `metrics` JSON NULL,
     `screenshotPath` VARCHAR(191) NULL,
@@ -102,7 +106,7 @@ CREATE TABLE `CheckResult` (
     `label` VARCHAR(191) NOT NULL,
     `status` ENUM('PASS', 'FAIL', 'WARN', 'INFO', 'SKIP', 'ERROR') NOT NULL,
     `severity` ENUM('CRITICAL', 'HIGH', 'MEDIUM', 'LOW') NULL,
-    `message` VARCHAR(191) NOT NULL,
+    `message` TEXT NOT NULL,
     `details` JSON NULL,
     `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
 
@@ -119,21 +123,21 @@ CREATE TABLE `Issue` (
     `fingerprint` VARCHAR(191) NOT NULL,
     `checkKey` VARCHAR(191) NOT NULL,
     `title` VARCHAR(191) NOT NULL,
-    `description` VARCHAR(191) NOT NULL,
+    `description` TEXT NOT NULL,
     `severity` ENUM('CRITICAL', 'HIGH', 'MEDIUM', 'LOW') NOT NULL,
     `category` VARCHAR(191) NOT NULL,
-    `affectedUrl` VARCHAR(191) NULL,
+    `affectedUrl` TEXT NULL,
     `evidence` JSON NULL,
     `screenshotPath` VARCHAR(191) NULL,
-    `aiRecommendation` VARCHAR(191) NULL,
-    `aiRootCause` VARCHAR(191) NULL,
+    `aiRecommendation` TEXT NULL,
+    `aiRootCause` TEXT NULL,
     `assignedDeveloperId` VARCHAR(191) NULL,
     `status` ENUM('OPEN', 'IN_PROGRESS', 'FIXED', 'IGNORED') NOT NULL DEFAULT 'OPEN',
     `reviewStatus` ENUM('CONFIRMED', 'NEEDS_REVIEW', 'DISMISSED') NOT NULL DEFAULT 'CONFIRMED',
     `confidenceScore` INTEGER NOT NULL DEFAULT 100,
     `occurrenceCount` INTEGER NOT NULL DEFAULT 1,
     `regressionCount` INTEGER NOT NULL DEFAULT 0,
-    `resolutionNotes` VARCHAR(191) NULL,
+    `resolutionNotes` TEXT NULL,
     `detectedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `lastSeenAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `lastConfirmedAt` DATETIME(3) NULL,
@@ -156,7 +160,7 @@ CREATE TABLE `IssueComment` (
     `id` VARCHAR(191) NOT NULL,
     `issueId` VARCHAR(191) NOT NULL,
     `userId` VARCHAR(191) NOT NULL,
-    `body` VARCHAR(191) NOT NULL,
+    `body` TEXT NOT NULL,
     `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
 
     INDEX `IssueComment_issueId_createdAt_idx`(`issueId`, `createdAt`),
@@ -169,7 +173,7 @@ CREATE TABLE `IssueEvent` (
     `issueId` VARCHAR(191) NOT NULL,
     `userId` VARCHAR(191) NULL,
     `type` ENUM('CREATED', 'REOPENED', 'STATUS_CHANGED', 'ASSIGNED', 'COMMENT', 'RESCAN', 'UPDATED', 'CONFIRMED', 'DISMISSED', 'WORSENED', 'IMPROVED', 'SEEN') NOT NULL,
-    `message` VARCHAR(191) NOT NULL,
+    `message` TEXT NOT NULL,
     `meta` JSON NULL,
     `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
 
@@ -201,10 +205,10 @@ CREATE TABLE `Report` (
 -- CreateTable
 CREATE TABLE `Notification` (
     `id` VARCHAR(191) NOT NULL,
-    `type` ENUM('SITE_DOWN', 'SSL_EXPIRY', 'SECURITY', 'CRITICAL_ISSUE', 'PERF_DEGRADATION', 'SCAN_FAILURE', 'SCAN_COMPLETED', 'DAILY_SUMMARY', 'CHANGE_DETECTED', 'REVIEW_NEEDED') NOT NULL,
+    `type` ENUM('SITE_DOWN', 'SSL_EXPIRY', 'SECURITY', 'CRITICAL_ISSUE', 'PERF_DEGRADATION', 'SCAN_FAILURE', 'SCAN_COMPLETED', 'DAILY_SUMMARY', 'CHANGE_DETECTED', 'REVIEW_NEEDED', 'CLIENT_FEEDBACK', 'BUG_REPORT') NOT NULL,
     `severity` ENUM('CRITICAL', 'HIGH', 'MEDIUM', 'LOW') NOT NULL DEFAULT 'MEDIUM',
     `title` VARCHAR(191) NOT NULL,
-    `message` VARCHAR(191) NOT NULL,
+    `message` TEXT NOT NULL,
     `websiteId` VARCHAR(191) NULL,
     `issueId` VARCHAR(191) NULL,
     `channel` VARCHAR(191) NOT NULL DEFAULT 'in_app',
@@ -226,7 +230,7 @@ CREATE TABLE `AuditLog` (
     `entityId` VARCHAR(191) NULL,
     `meta` JSON NULL,
     `ip` VARCHAR(191) NULL,
-    `userAgent` VARCHAR(191) NULL,
+    `userAgent` TEXT NULL,
     `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
 
     INDEX `AuditLog_createdAt_idx`(`createdAt`),
@@ -240,10 +244,10 @@ CREATE TABLE `WebsiteChange` (
     `id` VARCHAR(191) NOT NULL,
     `websiteId` VARCHAR(191) NOT NULL,
     `scanId` VARCHAR(191) NULL,
-    `pageUrl` VARCHAR(191) NOT NULL,
+    `pageUrl` TEXT NOT NULL,
     `changeType` VARCHAR(191) NOT NULL,
     `severity` ENUM('CRITICAL', 'HIGH', 'MEDIUM', 'LOW') NOT NULL DEFAULT 'LOW',
-    `summary` VARCHAR(191) NOT NULL,
+    `summary` TEXT NOT NULL,
     `before` JSON NULL,
     `after` JSON NULL,
     `diff` JSON NULL,
@@ -270,11 +274,63 @@ CREATE TABLE `ScanJob` (
     `jobId` VARCHAR(191) NULL,
     `status` VARCHAR(191) NOT NULL DEFAULT 'queued',
     `trigger` ENUM('MANUAL', 'SCHEDULED', 'RETRY') NOT NULL DEFAULT 'MANUAL',
-    `error` VARCHAR(191) NULL,
+    `error` TEXT NULL,
     `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     `updatedAt` DATETIME(3) NOT NULL,
 
     INDEX `ScanJob_websiteId_createdAt_idx`(`websiteId`, `createdAt`),
+    PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `RumMetric` (
+    `id` VARCHAR(191) NOT NULL,
+    `websiteId` VARCHAR(191) NOT NULL,
+    `name` VARCHAR(191) NOT NULL,
+    `value` DOUBLE NOT NULL,
+    `rating` VARCHAR(191) NULL,
+    `path` TEXT NULL,
+    `device` VARCHAR(191) NULL,
+    `connection` VARCHAR(191) NULL,
+    `country` VARCHAR(191) NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `RumMetric_websiteId_name_createdAt_idx`(`websiteId`, `name`, `createdAt`),
+    INDEX `RumMetric_createdAt_idx`(`createdAt`),
+    PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `FeedbackResponse` (
+    `id` VARCHAR(191) NOT NULL,
+    `websiteId` VARCHAR(191) NOT NULL,
+    `score` INTEGER NOT NULL,
+    `comment` TEXT NULL,
+    `pageUrl` TEXT NULL,
+    `email` VARCHAR(191) NULL,
+    `userAgent` TEXT NULL,
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+    INDEX `FeedbackResponse_websiteId_createdAt_idx`(`websiteId`, `createdAt`),
+    INDEX `FeedbackResponse_createdAt_idx`(`createdAt`),
+    PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `BugReport` (
+    `id` VARCHAR(191) NOT NULL,
+    `websiteId` VARCHAR(191) NOT NULL,
+    `pageUrl` TEXT NULL,
+    `description` TEXT NOT NULL,
+    `name` VARCHAR(191) NULL,
+    `email` VARCHAR(191) NULL,
+    `userAgent` TEXT NULL,
+    `status` VARCHAR(191) NOT NULL DEFAULT 'OPEN',
+    `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updatedAt` DATETIME(3) NOT NULL,
+
+    INDEX `BugReport_websiteId_createdAt_idx`(`websiteId`, `createdAt`),
+    INDEX `BugReport_status_createdAt_idx`(`status`, `createdAt`),
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
@@ -334,5 +390,14 @@ ALTER TABLE `WebsiteChange` ADD CONSTRAINT `WebsiteChange_websiteId_fkey` FOREIG
 
 -- AddForeignKey
 ALTER TABLE `ScanJob` ADD CONSTRAINT `ScanJob_websiteId_fkey` FOREIGN KEY (`websiteId`) REFERENCES `Website`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `RumMetric` ADD CONSTRAINT `RumMetric_websiteId_fkey` FOREIGN KEY (`websiteId`) REFERENCES `Website`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `FeedbackResponse` ADD CONSTRAINT `FeedbackResponse_websiteId_fkey` FOREIGN KEY (`websiteId`) REFERENCES `Website`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `BugReport` ADD CONSTRAINT `BugReport_websiteId_fkey` FOREIGN KEY (`websiteId`) REFERENCES `Website`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 

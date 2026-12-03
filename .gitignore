@@ -11,5 +11,6 @@ storage/screenshots/*
 !storage/screenshots/.gitkeep
 .DS_Store
 coverage
+dump.rdb
 tsconfig.tsbuildinfo
 next-env.d.ts

@@ -6,10 +6,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BadgeCheck,
+  Bug,
   CalendarClock,
   Camera,
   CheckCircle2,
   ChevronRight,
+  Code2,
   Copy,
   Gauge,
   History,
@@ -17,12 +19,14 @@ import {
   KeyRound,
   ListChecks,
   Lock,
+  MessageSquareText,
   MinusCircle,
   Pencil,
   RefreshCw,
   SearchCheck,
   ShieldCheck,
   ShieldOff,
+  Star,
   Timer,
   TriangleAlert,
   Wrench,
@@ -138,8 +142,34 @@ type Website = {
   responseTimeMs: number | null;
   wpIntegrationEnabled: boolean;
   hasIntegrationSecret: boolean;
+  publicKey: string | null;
+  paymentGatewayName: string | null;
+  paymentGatewayUrl: string | null;
   createdAt: string;
   assignedDeveloper: Developer | null;
+};
+
+type ClientSignals = {
+  publicKey: string;
+  monitorUrl: string;
+  embedSnippet: string;
+  windowDays: number;
+  rum: {
+    summary: { name: string; p75: number | null; rating: string | null; samples: number; unit: "ms" | "score" }[];
+    samples: number;
+  };
+  feedback: {
+    total: number;
+    nps: number | null;
+    promoters: number;
+    passives: number;
+    detractors: number;
+    recent: { id: string; score: number; comment: string | null; pageUrl: string | null; email: string | null; createdAt: string }[];
+  };
+  bugs: {
+    open: number;
+    recent: { id: string; description: string; pageUrl: string | null; name: string | null; email: string | null; status: string; createdAt: string }[];
+  };
 };
 
 type DetailResponse = {
@@ -150,6 +180,7 @@ type DetailResponse = {
   issueHistory: { id: string; title: string; severity: string; fixedAt: string | null; category: string; resolutionNotes: string | null }[];
   trend: { createdAt: string; performanceScore: number | null; accessibilityScore: number | null; seoScore: number | null; bestPracticesScore: number | null; healthScore: number | null; lcpMs: number | null; cls: number | null }[];
   issueCounts: Record<string, number>;
+  clientSignals: ClientSignals;
 };
 
 const TECHNOLOGIES = ["WORDPRESS", "ELEMENTOR", "WOOCOMMERCE", "LARAVEL", "CORE_PHP", "STATIC", "OTHER"];
@@ -175,7 +206,7 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
   const { id } = use(params);
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [tab, setTab] = useState<"overview" | "checks" | "issues" | "history">("overview");
+  const [tab, setTab] = useState<"overview" | "checks" | "issues" | "signals" | "history">("overview");
   const [category, setCategory] = useState("ALL");
   const [editOpen, setEditOpen] = useState(false);
   const [integration, setIntegration] = useState<{ secret: string; endpoint: string; instructions: string } | null>(null);
@@ -190,6 +221,8 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
     notes: "",
     authorized: false,
     monitoringEnabled: true,
+    paymentGatewayName: "",
+    paymentGatewayUrl: "",
   });
 
   const { data, isLoading, isError, error, isFetching } = useQuery({
@@ -221,6 +254,8 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
       notes: website.notes ?? "",
       authorized: website.authorized,
       monitoringEnabled: website.monitoringEnabled,
+      paymentGatewayName: website.paymentGatewayName ?? "",
+      paymentGatewayUrl: website.paymentGatewayUrl ?? "",
     });
   }, [data]);
 
@@ -264,6 +299,16 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
       refresh();
     },
     onError: (err) => toast("error", "Could not create integration secret", errorMessage(err)),
+  });
+
+  const updateBug = useMutation({
+    mutationFn: ({ reportId, status }: { reportId: string; status: string }) =>
+      api(`/api/bug-reports/${reportId}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+    onSuccess: () => {
+      toast("success", "Bug report updated");
+      refresh();
+    },
+    onError: (err) => toast("error", "Could not update bug report", errorMessage(err)),
   });
 
   const trend = useMemo(
@@ -332,6 +377,8 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
       serverType: form.serverType.trim() || null,
       notes: form.notes.trim() || null,
       monitoringEnabled: form.monitoringEnabled,
+      paymentGatewayName: form.paymentGatewayName.trim() || null,
+      paymentGatewayUrl: form.paymentGatewayUrl.trim() || null,
       ...(form.authorized !== website.authorized ? { authorized: form.authorized } : {}),
     });
   }
@@ -429,6 +476,7 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
             { value: "overview", label: "Overview" },
             { value: "checks", label: "Checks", count: latest?.checks?.length },
             { value: "issues", label: "Issues", count: issueTotal },
+            { value: "signals", label: "Client signals", count: data.clientSignals.feedback.total + data.clientSignals.bugs.open },
             { value: "history", label: "Scan history", count: data.scans.length },
           ]}
           value={tab}
@@ -549,6 +597,7 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
                 ["Frequency", website.frequency],
                 ["Assignee", website.assignedDeveloper?.name ?? "Unassigned"],
                 ["WordPress plugin", website.wpIntegrationEnabled ? (website.hasIntegrationSecret ? "Enabled" : "Enabled, secret missing") : "Not configured"],
+                ["Payment gateway", website.paymentGatewayName ? `${website.paymentGatewayName}${website.paymentGatewayUrl ? " · monitored" : " · URL missing"}` : "Not configured"],
                 ["Inventory added", formatDateTime(website.createdAt)],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-start justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 last:pb-0 dark:border-slate-800">
@@ -689,6 +738,167 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
         </div>
       ) : null}
 
+      {tab === "signals" ? (
+        <div className="mt-4 grid gap-4 xl:grid-cols-12">
+          <Card className="xl:col-span-12">
+            <CardHeader
+              title={<span className="flex items-center gap-1.5"><Code2 className="h-3.5 w-3.5 text-brand-500" /> Embeddable client monitor</span>}
+              description="Paste this snippet before the closing body tag on the client website. It collects anonymous Core Web Vitals and adds optional feedback and bug-report buttons."
+              action={<Badge className="border-brand-200 bg-brand-50 text-brand-700 dark:border-brand-800 dark:bg-brand-950 dark:text-brand-300">Optional widget included</Badge>}
+            />
+            <div className="px-5 pb-5 pt-3">
+              <div className="flex items-start gap-2 rounded-lg bg-slate-950 px-3 py-2.5 font-mono text-[11px] text-emerald-300">
+                <code className="min-w-0 flex-1 break-all">{data.clientSignals.embedSnippet}</code>
+                <button
+                  onClick={() => navigator.clipboard.writeText(data.clientSignals.embedSnippet).then(() => toast("success", "Embed snippet copied"))}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  title="Copy embed snippet"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="mt-3 grid gap-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 sm:grid-cols-3">
+                <p><span className="font-semibold text-slate-700 dark:text-slate-200">Privacy-safe.</span> No cookies, form values or customer data are collected.</p>
+                <p><span className="font-semibold text-slate-700 dark:text-slate-200">Real-user metrics.</span> LCP, FCP, CLS, INP and TTFB are aggregated as p75 over 30 days.</p>
+                <p><span className="font-semibold text-slate-700 dark:text-slate-200">Client feedback.</span> NPS responses and bug reports appear here and trigger notifications.</p>
+              </div>
+            </div>
+          </Card>
+
+          {[
+            { label: "Net promoter score", value: data.clientSignals.feedback.nps === null ? "—" : String(data.clientSignals.feedback.nps), detail: `${data.clientSignals.feedback.total} response(s) in 30 days`, icon: <Star className="h-4 w-4" /> },
+            { label: "Feedback responses", value: data.clientSignals.feedback.total, detail: `${data.clientSignals.feedback.promoters} promoters · ${data.clientSignals.feedback.detractors} detractors`, icon: <MessageSquareText className="h-4 w-4" /> },
+            { label: "Open bug reports", value: data.clientSignals.bugs.open, detail: "Submitted by clients through the widget", icon: <Bug className="h-4 w-4" /> },
+            { label: "RUM samples", value: data.clientSignals.rum.samples, detail: "Real-user measurements in 30 days", icon: <Gauge className="h-4 w-4" /> },
+          ].map((metric) => (
+            <Card key={metric.label} className="p-4 xl:col-span-3">
+              <div className="flex items-start justify-between">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{metric.label}</p>
+                <span className="text-slate-300 dark:text-slate-600">{metric.icon}</span>
+              </div>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-slate-800 dark:text-slate-100">{metric.value}</p>
+              <p className="mt-0.5 text-[10px] text-slate-400">{metric.detail}</p>
+            </Card>
+          ))}
+
+          <Card className="xl:col-span-7">
+            <CardHeader title="Real-user Core Web Vitals" description="Field measurements reported by visitors (p75, last 30 days)" />
+            <div className="space-y-2 px-5 pb-5 pt-3">
+              {data.clientSignals.rum.samples === 0 ? (
+                <div className="py-8 text-center">
+                  <Gauge className="mx-auto h-6 w-6 text-slate-300 dark:text-slate-600" />
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">No field data yet. Install the snippet to start collecting measurements.</p>
+                </div>
+              ) : (
+                data.clientSignals.rum.summary.map((vital) => (
+                  <div key={vital.name} className="flex items-center justify-between border-b border-slate-100 pb-2 last:border-0 last:pb-0 dark:border-slate-800">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">{vital.name}</p>
+                      <p className="text-[10px] text-slate-400">{vital.samples} sample(s)</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        {vital.p75 === null ? "—" : vital.unit === "score" ? vital.p75.toFixed(3) : `${Math.round(vital.p75)} ms`}
+                      </p>
+                      <Badge className={vital.rating === "good" ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : vital.rating === "poor" ? "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300" : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"}>
+                        {vital.rating ?? "no data"}
+                      </Badge>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+
+          <Card className="xl:col-span-5">
+            <CardHeader title="Feedback mix" description="NPS categories for the last 30 days" />
+            <div className="space-y-2 px-5 pb-5 pt-3">
+              {[
+                ["Promoters (9-10)", data.clientSignals.feedback.promoters, "bg-emerald-500"],
+                ["Passives (7-8)", data.clientSignals.feedback.passives, "bg-amber-500"],
+                ["Detractors (0-6)", data.clientSignals.feedback.detractors, "bg-red-500"],
+              ].map(([label, count, color]) => (
+                <div key={String(label)} className="flex items-center gap-2">
+                  <span className="w-28 text-[11px] text-slate-500 dark:text-slate-400">{label}</span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className={cn("h-full rounded-full", String(color))} style={{ width: `${data.clientSignals.feedback.total ? (Number(count) / data.clientSignals.feedback.total) * 100 : 0}%` }} />
+                  </div>
+                  <span className="w-6 text-right text-xs font-semibold text-slate-600 dark:text-slate-300">{Number(count)}</span>
+                </div>
+              ))}
+              <div className="mt-3 rounded-lg bg-slate-50 p-2.5 text-[10px] leading-relaxed text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
+                The widget and its feedback/bug forms can be disabled by removing <code className="rounded bg-slate-200 px-1 dark:bg-slate-700">&amp;widget=1</code> from the embed URL.
+              </div>
+            </div>
+          </Card>
+
+          <Card className="xl:col-span-6">
+            <CardHeader title="Recent feedback" description="Latest NPS comments from visitors" />
+            <div className="divide-y divide-slate-100 px-5 pb-4 pt-2 dark:divide-slate-800">
+              {data.clientSignals.feedback.recent.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-400">No feedback responses yet.</p>
+              ) : (
+                data.clientSignals.feedback.recent.map((response) => (
+                  <div key={response.id} className="flex items-start gap-2 py-2.5">
+                    <Badge className={response.score >= 9 ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : response.score <= 6 ? "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300" : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"}>{response.score}/10</Badge>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">{response.comment || "No comment provided."}</p>
+                      <p className="mt-0.5 text-[10px] text-slate-400">{response.pageUrl ?? "unknown page"} · {relativeTime(response.createdAt)}</p>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+
+          <Card className="xl:col-span-6">
+            <CardHeader title="Bug reports" description="Issues submitted by clients through the widget" action={<Badge className={data.clientSignals.bugs.open > 0 ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300" : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"}>{data.clientSignals.bugs.open} open</Badge>} />
+            <div className="divide-y divide-slate-100 px-5 pb-4 pt-2 dark:divide-slate-800">
+              {data.clientSignals.bugs.recent.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-400">No bug reports yet.</p>
+              ) : (
+                data.clientSignals.bugs.recent.map((report) => (
+                  <div key={report.id} className="py-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <Badge className={report.status === "OPEN" ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300" : "border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"}>{report.status}</Badge>
+                      <p className="text-[10px] text-slate-400">{report.name || "Anonymous"} · {relativeTime(report.createdAt)}</p>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">{report.description}</p>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[10px] text-slate-400">{report.pageUrl ?? "unknown page"}{report.email ? ` · ${report.email}` : ""}</p>
+                      <button
+                        onClick={() => updateBug.mutate({ reportId: report.id, status: report.status === "OPEN" ? "RESOLVED" : "OPEN" })}
+                        className="text-[10px] font-medium text-brand-600 hover:underline disabled:opacity-50 dark:text-brand-400"
+                        disabled={updateBug.isPending}
+                      >
+                        {report.status === "OPEN" ? "Mark resolved" : "Reopen"}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+
+          <Card className="xl:col-span-12">
+            <CardHeader
+              title="Payment gateway watchdog"
+              description="Every scan checks the configured gateway URL without sending credentials or creating a transaction."
+              action={<Button variant="outline" onClick={() => setEditOpen(true)}><Pencil className="h-3.5 w-3.5" /> Configure</Button>}
+            />
+            <div className="flex flex-col gap-2 px-5 pb-5 pt-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-semibold text-slate-700 dark:text-slate-200">{website.paymentGatewayName || "Not configured"}</p>
+                <p className="mt-0.5 break-all text-[11px] text-slate-400">{website.paymentGatewayUrl || "Add a gateway name and HTTPS monitoring URL to enable checkout availability checks."}</p>
+              </div>
+              <Badge className={website.paymentGatewayUrl ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"}>
+                {website.paymentGatewayUrl ? "Monitored on every scan" : "Not configured"}
+              </Badge>
+            </div>
+          </Card>
+        </div>
+      ) : null}
+
       {tab === "history" ? (
         <div className="mt-4">
           <Card className="overflow-hidden">
@@ -768,6 +978,8 @@ export default function WebsiteDetailPage({ params }: { params: Promise<{ id: st
             </Field>
             <Field label="Hosting" htmlFor="edit-hosting"><Input id="edit-hosting" value={form.hostingProvider} onChange={(event) => setForm({ ...form, hostingProvider: event.target.value })} /></Field>
             <Field label="Server type" htmlFor="edit-server"><Input id="edit-server" value={form.serverType} onChange={(event) => setForm({ ...form, serverType: event.target.value })} /></Field>
+            <Field label="Payment gateway" htmlFor="edit-gateway" hint="Optional. Example: Razorpay, PayU, Stripe."><Input id="edit-gateway" value={form.paymentGatewayName} onChange={(event) => setForm({ ...form, paymentGatewayName: event.target.value })} placeholder="Razorpay" /></Field>
+            <Field label="Gateway monitoring URL" htmlFor="edit-gateway-url" hint="HTTPS status or API URL. No credentials are sent."><Input id="edit-gateway-url" value={form.paymentGatewayUrl} onChange={(event) => setForm({ ...form, paymentGatewayUrl: event.target.value })} placeholder="https://api.razorpay.com/v1/" /></Field>
             <Field label="Assigned developer" htmlFor="edit-assignee">
               <Select id="edit-assignee" value={form.assignedDeveloperId} onChange={(event) => setForm({ ...form, assignedDeveloperId: event.target.value })}>
                 <option value="">Unassigned</option>

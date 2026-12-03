@@ -7,6 +7,7 @@ import { normalizeUrlInput, nextScanFromFrequency } from "@/lib/utils";
 import { encryptSecret } from "@/lib/crypto";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
+import { newPublicKey } from "@/lib/client-signals";
 
 export async function GET(request: Request) {
   try {
@@ -103,6 +104,12 @@ export async function POST(request: Request) {
     if (normalizedUrl.startsWith("http://") && !env.scan.allowHttp) {
       throw new HttpError(422, "HTTP URLs are not allowed. Use HTTPS.", "invalid_url");
     }
+    if (data.paymentGatewayUrl) {
+      const gatewayUrl = normalizeUrlInput(data.paymentGatewayUrl);
+      if (!gatewayUrl.startsWith("https://")) {
+        throw new HttpError(422, "Payment gateway monitoring requires an HTTPS URL.", "invalid_url");
+      }
+    }
 
     const existing = await prisma.website.findUnique({ where: { url: normalizedUrl } });
     if (existing) throw new HttpError(409, "A website with this URL already exists.", "duplicate_url");
@@ -125,6 +132,11 @@ export async function POST(request: Request) {
         wpIntegrationEnabled: isAdmin ? data.wpIntegrationEnabled ?? false : false,
         integrationSecretEnc:
           isAdmin && data.integrationSecret ? encryptSecret(data.integrationSecret) : null,
+        publicKey: newPublicKey(),
+        paymentGatewayName: data.paymentGatewayName || null,
+        paymentGatewayUrl: data.paymentGatewayUrl
+          ? normalizeUrlInput(data.paymentGatewayUrl)
+          : null,
         nextScanAt: data.frequency === "MANUAL" ? null : nextScanFromFrequency(data.frequency),
       },
     });

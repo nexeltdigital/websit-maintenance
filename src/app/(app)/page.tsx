@@ -21,6 +21,7 @@ import {
   MessageSquare,
   Send,
   Bot,
+  Star,
 } from "lucide-react";
 import {
   Area,
@@ -65,6 +66,10 @@ type Dashboard = {
     needsReview?: number;
     recurringIssues?: number;
     avgMttrDays?: number | null;
+    clientRumSamples?: number;
+    nps?: number | null;
+    feedbackResponses?: number;
+    openBugReports?: number;
   };
   healthDistribution: { name: string; value: number }[];
   technologyDistribution: { name: string; value: number }[];
@@ -305,6 +310,13 @@ export default function DashboardPage() {
         <Card className="p-4"><p className="text-[11px] text-slate-500">Needs review</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.needsReview ?? 0}</p><p className="text-[11px] text-slate-400">Low-confidence findings awaiting manual verification</p></Card>
         <Card className="p-4"><p className="text-[11px] text-slate-500">Recurring issues</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.recurringIssues ?? 0}</p><p className="text-[11px] text-slate-400">Open issues seen 3+ times</p></Card>
         <Card className="p-4"><p className="text-[11px] text-slate-500">Avg. MTTR</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.avgMttrDays !== null && stats.avgMttrDays !== undefined ? `${stats.avgMttrDays}d` : "—"}</p><p className="text-[11px] text-slate-400">Mean time to resolve fixed issues</p></Card>
+      </div>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="p-4"><p className="flex items-center gap-1.5 text-[11px] text-slate-500"><Star className="h-3.5 w-3.5 text-amber-500" /> Client NPS</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.nps !== null && stats.nps !== undefined ? stats.nps : "—"}</p><p className="text-[11px] text-slate-400">Promoters minus detractors, last 30 days</p></Card>
+        <Card className="p-4"><p className="flex items-center gap-1.5 text-[11px] text-slate-500"><MessageSquare className="h-3.5 w-3.5 text-brand-500" /> Feedback responses</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.feedbackResponses ?? 0}</p><p className="text-[11px] text-slate-400">Submitted through client websites</p></Card>
+        <Card className="p-4"><p className="flex items-center gap-1.5 text-[11px] text-slate-500"><Bug className="h-3.5 w-3.5 text-amber-500" /> Open bug reports</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.openBugReports ?? 0}</p><p className="text-[11px] text-slate-400">Reported by clients through the widget</p></Card>
+        <Card className="p-4"><p className="flex items-center gap-1.5 text-[11px] text-slate-500"><Activity className="h-3.5 w-3.5 text-emerald-500" /> Real-user samples</p><p className="mt-1 text-xl font-semibold text-slate-900 dark:text-white">{stats.clientRumSamples ?? 0}</p><p className="text-[11px] text-slate-400">Core Web Vitals measurements, last 30 days</p></Card>
       </div>
 
       <div className="mt-5 grid gap-4 xl:grid-cols-12">

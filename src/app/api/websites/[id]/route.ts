@@ -76,6 +76,18 @@ export async function PATCH(request: Request, { params }: Params) {
     if (data.monitoringEnabled !== undefined) update.monitoringEnabled = data.monitoringEnabled;
     if (data.authorized !== undefined) update.authorized = data.authorized;
     if (data.wpIntegrationEnabled !== undefined) update.wpIntegrationEnabled = data.wpIntegrationEnabled;
+    if (data.paymentGatewayName !== undefined) update.paymentGatewayName = data.paymentGatewayName || null;
+    if (data.paymentGatewayUrl !== undefined) {
+      if (!data.paymentGatewayUrl) {
+        update.paymentGatewayUrl = null;
+      } else {
+        const gatewayUrl = normalizeUrlInput(data.paymentGatewayUrl);
+        if (!gatewayUrl.startsWith("https://")) {
+          throw new HttpError(422, "Payment gateway monitoring requires an HTTPS URL.", "invalid_url");
+        }
+        update.paymentGatewayUrl = gatewayUrl;
+      }
+    }
 
     // Authorization is never carried across a URL change by a non-admin.
     if (urlChanged && !isAdmin) {

@@ -4,6 +4,7 @@ import { handleApiError, ok, readJson, clientIp } from "@/lib/api";
 import { enqueueScan } from "@/lib/queue";
 import { audit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
+import { expireStaleScans } from "@/lib/scans";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -22,6 +23,8 @@ export async function POST(request: Request, { params }: Params) {
     if (!website.authorized) {
       throw new HttpError(403, "This website has not been authorized for scanning by an administrator.", "not_authorized");
     }
+
+    await expireStaleScans(id);
 
     const active = await prisma.scan.findFirst({
       where: { websiteId: id, status: { in: ["QUEUED", "RUNNING"] } },

@@ -40,7 +40,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>
+      {/*
+        Browser extensions (Grammarly, ColorZilla, password managers) inject
+        data-* attributes into <body> before hydration. React treats those as
+        an attribute mismatch and logs a hydration warning. The application
+        itself does not write attributes to <body>.
+      */}
+      <body suppressHydrationWarning>
         <Providers>{children}</Providers>
       </body>
     </html>

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/health"];
-const PUBLIC_PREFIXES = ["/_next", "/favicon", "/api/public/"];
+const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/health", "/monitor.js"];
+const PUBLIC_PREFIXES = ["/_next", "/favicon", "/images/", "/api/public/"];
 
 /**
  * Edge middleware performs a cheap, non-cryptographic gate only:

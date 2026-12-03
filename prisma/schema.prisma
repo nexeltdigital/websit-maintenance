@@ -109,6 +109,8 @@ enum NotificationType {
   DAILY_SUMMARY
   CHANGE_DETECTED
   REVIEW_NEEDED
+  CLIENT_FEEDBACK
+  BUG_REPORT
 }
 
 enum IssueEventType {
@@ -162,7 +164,7 @@ model Website {
   authorized          Boolean       @default(false)
   monitoringEnabled   Boolean       @default(true)
   healthScore         Int?
-  notes               String?
+  notes               String?       @db.Text
   tags                Json          @default("[]")
 
   lastScanAt          DateTime?
@@ -182,6 +184,11 @@ model Website {
   acceptedIssueKeys   Json      @default("[]")
   importantPages      Json      @default("[]")
 
+  // Client-facing monitoring (RUM + feedback + bug report widgets)
+  publicKey          String?  @unique
+  paymentGatewayName String?
+  paymentGatewayUrl  String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -193,6 +200,9 @@ model Website {
   notifications     Notification[]
   scanJobs          ScanJob[]
   changes           WebsiteChange[]
+  rumMetrics        RumMetric[]
+  feedback          FeedbackResponse[]
+  bugReports        BugReport[]
 
   @@unique([url])
   @@index([clientName])
@@ -209,12 +219,12 @@ model Scan {
   trigger         ScanTrigger  @default(MANUAL)
   status          ScanStatus   @default(QUEUED)
   progress        Int          @default(0)
-  currentStep     String?
+  currentStep     String?       @db.Text
   startedAt       DateTime?
   finishedAt      DateTime?
   durationMs      Int?
   healthScore     Int?
-  error           String?
+  error           String?       @db.Text
   summary         Json?
   metrics         Json?
   screenshotPath  String?
@@ -253,7 +263,7 @@ model CheckResult {
   label     String
   status    CheckStatus
   severity  Severity?
-  message   String
+  message   String      @db.Text
   details   Json?
   createdAt DateTime    @default(now())
 
@@ -271,21 +281,21 @@ model Issue {
   fingerprint      String
   checkKey         String
   title            String
-  description      String
+  description      String      @db.Text
   severity         Severity
   category         String
-  affectedUrl      String?
+  affectedUrl      String?     @db.Text
   evidence         Json?
   screenshotPath   String?
-  aiRecommendation String?
-  aiRootCause      String?
+  aiRecommendation String?     @db.Text
+  aiRootCause      String?     @db.Text
   assignedDeveloperId String?
   status           IssueStatus @default(OPEN)
   reviewStatus     ReviewStatus @default(CONFIRMED)
   confidenceScore  Int         @default(100)
   occurrenceCount  Int         @default(1)
   regressionCount  Int         @default(0)
-  resolutionNotes  String?
+  resolutionNotes  String?     @db.Text
   detectedAt       DateTime    @default(now())
   lastSeenAt       DateTime    @default(now())
   lastConfirmedAt  DateTime?
@@ -313,7 +323,7 @@ model IssueComment {
   id        String   @id @default(cuid())
   issueId   String
   userId    String
-  body      String
+  body      String   @db.Text
   createdAt DateTime @default(now())
 
   issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
@@ -327,7 +337,7 @@ model IssueEvent {
   issueId   String
   userId    String?
   type      IssueEventType
-  message   String
+  message   String         @db.Text
   meta      Json?
   createdAt DateTime       @default(now())
 
@@ -364,7 +374,7 @@ model Notification {
   type      NotificationType
   severity  Severity           @default(MEDIUM)
   title     String
-  message   String
+  message   String             @db.Text
   websiteId String?
   issueId   String?
   channel   String             @default("in_app")
@@ -387,7 +397,7 @@ model AuditLog {
   entityId  String?
   meta      Json?
   ip        String?
-  userAgent String?
+  userAgent String?  @db.Text
   createdAt DateTime @default(now())
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -401,10 +411,10 @@ model WebsiteChange {
   id          String   @id @default(cuid())
   websiteId   String
   scanId      String?
-  pageUrl     String
+  pageUrl     String   @db.Text
   changeType  String
   severity    Severity @default(LOW)
-  summary     String
+  summary     String   @db.Text
   before      Json?
   after       Json?
   diff        Json?
@@ -428,11 +438,66 @@ model ScanJob {
   jobId     String?
   status    String   @default("queued")
   trigger   ScanTrigger @default(MANUAL)
-  error     String?
+  error     String?     @db.Text
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
 
   @@index([websiteId, createdAt])
+}
+
+/// Real-user Core Web Vitals reported by the embeddable client monitor script.
+model RumMetric {
+  id         String   @id @default(cuid())
+  websiteId  String
+  name       String
+  value      Float
+  rating     String?
+  path       String?  @db.Text
+  device     String?
+  connection String?
+  country    String?
+  createdAt  DateTime @default(now())
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, name, createdAt])
+  @@index([createdAt])
+}
+
+/// Client satisfaction (NPS-style) responses submitted from client websites.
+model FeedbackResponse {
+  id        String   @id @default(cuid())
+  websiteId String
+  score     Int
+  comment   String?  @db.Text
+  pageUrl   String?  @db.Text
+  email     String?
+  userAgent String?  @db.Text
+  createdAt DateTime @default(now())
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+  @@index([createdAt])
+}
+
+/// Bug reports submitted by clients through the embeddable bug widget.
+model BugReport {
+  id          String   @id @default(cuid())
+  websiteId   String
+  pageUrl     String?  @db.Text
+  description String   @db.Text
+  name        String?
+  email       String?
+  userAgent   String?  @db.Text
+  status      String   @default("OPEN")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId, createdAt])
+  @@index([status, createdAt])
 }

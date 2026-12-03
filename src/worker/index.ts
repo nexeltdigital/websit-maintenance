@@ -8,6 +8,7 @@ import { runScan } from "@/lib/scanner/runner";
 import { getSettings } from "@/lib/settings";
 import { nextScanFromFrequency } from "@/lib/utils";
 import { notify } from "@/lib/notifications";
+import { expireStaleScans } from "@/lib/scans";
 import { logger } from "./logger";
 
 const connection = new IORedis(env.redisUrl, {
@@ -42,6 +43,9 @@ async function processScan(job: Job<ScanJobData>) {
 
 async function enqueueDueScans(): Promise<void> {
   const now = new Date();
+  const expired = await expireStaleScans();
+  if (expired > 0) logger.info(`Expired ${expired} stale scan(s)`);
+
   const due = await prisma.website.findMany({
     where: {
       authorized: true,

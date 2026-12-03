@@ -60,6 +60,8 @@ export type WebsiteScanTarget = {
   wpIntegrationEnabled: boolean;
   integrationSecret: string | null;
   authorized: boolean;
+  paymentGatewayName: string | null;
+  paymentGatewayUrl: string | null;
 };
 
 export type ScanContext = {

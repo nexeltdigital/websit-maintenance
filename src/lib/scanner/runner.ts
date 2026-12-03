@@ -22,6 +22,7 @@ import {
   checkSoft404,
   checkSsl,
 } from "./general";
+import { checkPaymentGateway } from "./payments";
 import {
   detectTechnology,
   reportTechnologyDetection,
@@ -157,6 +158,8 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
         wpIntegrationEnabled: website.wpIntegrationEnabled,
         integrationSecret: website.integrationSecretEnc,
         authorized: website.authorized,
+        paymentGatewayName: website.paymentGatewayName,
+        paymentGatewayUrl: website.paymentGatewayUrl,
       },
       startUrl: validated.url.toString(),
       origin: validated.url.origin,
@@ -180,6 +183,9 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
     await setProgress(scanId, 18, "Checking availability and response time", log);
     await checkAvailability(ctx, home);
     homepageFailed = Boolean(home.error) || home.status === 0 || home.status >= 400;
+
+    await setProgress(scanId, 21, "Checking payment gateway availability", log);
+    await checkPaymentGateway(ctx);
 
     await setProgress(scanId, 24, "Inspecting TLS certificate", log);
     ctx.ssl = await checkSsl(ctx);

@@ -29,6 +29,8 @@ export const websiteCreateSchema = z.object({
   monitoringEnabled: z.boolean().optional(),
   wpIntegrationEnabled: z.boolean().optional(),
   integrationSecret: z.string().trim().max(200).optional().nullable(),
+  paymentGatewayName: z.string().trim().max(80).optional().nullable(),
+  paymentGatewayUrl: z.string().trim().url("A valid gateway URL is required").max(500).optional().nullable().or(z.literal("")),
 });
 
 export const websiteUpdateSchema = websiteCreateSchema.partial();
