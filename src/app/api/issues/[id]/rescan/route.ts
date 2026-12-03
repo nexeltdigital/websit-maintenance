@@ -3,6 +3,7 @@ import { requireUser, HttpError } from "@/lib/auth";
 import { handleApiError, ok, readJson, clientIp } from "@/lib/api";
 import { enqueueScan } from "@/lib/queue";
 import { audit } from "@/lib/audit";
+import { triggerScanBatchInBackground } from "@/lib/scan-trigger";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -44,6 +45,7 @@ export async function POST(request: Request, { params }: Params) {
     await prisma.issueEvent.create({
       data: { issueId: id, userId: user.id, type: "RESCAN", message: "Rescan queued from the issue view." },
     });
+    triggerScanBatchInBackground(1);
 
     await audit({
       userId: user.id,

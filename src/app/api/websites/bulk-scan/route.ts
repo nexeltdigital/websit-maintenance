@@ -6,6 +6,7 @@ import { handleApiError, ok, readJson, clientIp } from "@/lib/api";
 import { bulkScanSchema } from "@/lib/validation";
 import { enqueueScan } from "@/lib/queue";
 import { audit } from "@/lib/audit";
+import { triggerScanBatchInBackground } from "@/lib/scan-trigger";
 
 export async function POST(request: Request) {
   try {
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
     );
 
     await prisma.website.updateMany({ where: { id: { in: queued } }, data: { lastScanStatus: "QUEUED" } });
+    if (scans.length > 0) triggerScanBatchInBackground(1);
 
     await audit({
       userId: user.id,

@@ -5,6 +5,7 @@ import { enqueueScan } from "@/lib/queue";
 import { audit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { expireStaleScans } from "@/lib/scans";
+import { triggerScanBatchInBackground } from "@/lib/scan-trigger";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -39,7 +40,10 @@ export async function POST(request: Request, { params }: Params) {
     });
     await prisma.website.update({ where: { id }, data: { lastScanStatus: "QUEUED" } });
     await prisma.scanJob.create({ data: { websiteId: id, jobId: scan.id, status: "queued", trigger: "MANUAL" } });
-    await enqueueScan({ scanId: scan.id, websiteId: id, trigger: "MANUAL" });
+    await enqueueScan({ scanId: scan.id, websiteId: id, trigger: "MANUAL" }).catch((err) => {
+      console.warn(`[scan] BullMQ enqueue failed for ${scan.id}, cron/batch will pick it up:`, err instanceof Error ? err.message : err);
+    });
+    triggerScanBatchInBackground(1);
 
     await audit({
       userId: user.id,

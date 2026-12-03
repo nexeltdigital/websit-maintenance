@@ -85,6 +85,8 @@ export const env = {
     slackWebhookUrl: process.env.SLACK_WEBHOOK_URL?.trim() || "",
     webhookUrl: process.env.GENERIC_WEBHOOK_URL?.trim() || "",
   },
+
+  cronSecret: process.env.CRON_SECRET?.trim() || "",
 };
 
 export type AppEnv = typeof env;
