@@ -2,6 +2,25 @@
  * Central environment access with safe defaults for development.
  * Secrets are never logged. Missing production secrets fail fast.
  */
+
+// Hostinger lsnode/Node 22 can throw EEXIST when process.stdin is lazily
+// initialized during ESM builtin facade sync. Provide a harmless dummy.
+try {
+  if (process.env.NEXT_RUNTIME !== "edge") {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Readable } = require("node:stream") as typeof import("node:stream");
+    const dummy = new Readable({ read() {} });
+    Object.defineProperty(process, "stdin", {
+      value: dummy,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+  }
+} catch {
+  // ignore
+}
+
 const isProd = process.env.NODE_ENV === "production";
 
 function required(name: string, devFallback?: string): string {
