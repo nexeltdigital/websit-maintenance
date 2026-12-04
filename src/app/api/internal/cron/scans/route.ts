@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { env } from "@/lib/env";
-import { runScanBatch } from "@/lib/scan-batch";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -31,6 +30,7 @@ async function handle(request: Request) {
   const max = Math.max(1, Math.min(10, Number.parseInt(url.searchParams.get("max") ?? "2", 10) || 2));
 
   try {
+    const { runScanBatch } = await import("@/lib/scan-batch");
     const result = await runScanBatch(max);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {

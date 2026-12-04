@@ -1,5 +1,4 @@
 import { after } from "next/server";
-import { runScanBatch } from "./scan-batch";
 
 /**
  * Kick off scan processing in the background after the response is sent.
@@ -10,6 +9,7 @@ export function triggerScanBatchInBackground(maxScans = 1): void {
   try {
     after(async () => {
       try {
+        const { runScanBatch } = await import("./scan-batch");
         await runScanBatch(maxScans);
       } catch (error) {
         console.error("[scan-trigger] background batch failed:", error);
