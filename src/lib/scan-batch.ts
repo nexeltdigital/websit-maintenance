@@ -2,6 +2,7 @@ import { Queue } from "bullmq";
 import IORedis from "ioredis";
 import { isPrismaPanic, prisma, resetPrismaClient } from "@/lib/db";
 import { env } from "@/lib/env";
+import { notify } from "@/lib/notifications";
 import { SCAN_QUEUE } from "@/lib/queue";
 import { runScan } from "@/lib/scanner/runner";
 import { nextScanFromFrequency } from "@/lib/utils";
@@ -144,6 +145,58 @@ async function removeQueuedJob(scanId: string): Promise<void> {
   }
 }
 
+/**
+ * When the whole scan queue has drained, send one "scan run completed" alert
+ * (in-app + email) instead of one email per website. This is the alert the
+ * team asked for after an automatic/manual scan run finishes.
+ */
+async function notifyBatchComplete(): Promise<void> {
+  try {
+    const remaining = await prisma.scan.count({ where: { status: { in: ["QUEUED", "RUNNING"] } } });
+    if (remaining > 0) return;
+
+    const settings = await getSettings();
+    if (!settings.notificationsEnabled) return;
+
+    const since = new Date(Date.now() - 86_400_000);
+    const [scansCompleted, scansFailed, openIssues, critical, high, health] = await Promise.all([
+      prisma.scan.count({ where: { finishedAt: { gte: since }, status: { in: ["COMPLETED", "PARTIAL"] } } }),
+      prisma.scan.count({ where: { finishedAt: { gte: since }, status: "FAILED" } }),
+      prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] } } }),
+      prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, severity: "CRITICAL" } }),
+      prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, severity: "HIGH" } }),
+      prisma.website.aggregate({ where: { authorized: true, healthScore: { not: null } }, _avg: { healthScore: true } }),
+    ]);
+    const avgHealth = health._avg.healthScore;
+    const channels = Array.from(
+      new Set([...(settings.notificationChannels ?? []), ...(env.notifications.emailTo ? ["email"] : [])])
+    );
+
+    const lines = [
+      "All queued scans have finished. The scan queue is now empty.",
+      "",
+      `Scans completed (last 24h): ${scansCompleted}`,
+      `Failed scans (last 24h): ${scansFailed}`,
+      `Open issues: ${openIssues} (critical ${critical}, high ${high})`,
+      avgHealth === null || avgHealth === undefined ? null : `Average health score: ${Math.round(avgHealth)}`,
+      "",
+      `Open the dashboard: ${env.appUrl}`,
+    ].filter((line): line is string => line !== null);
+
+    await notify({
+      type: "SCAN_COMPLETED",
+      severity: scansFailed > 0 ? "MEDIUM" : "LOW",
+      title: `All scans completed — ${scansCompleted} website(s) scanned`,
+      message: lines.join("\n"),
+      dedupeHours: 6,
+      channels,
+      metadata: { scansCompleted, scansFailed, openIssues, critical, high },
+    });
+  } catch (error) {
+    console.error("[scan-batch] failed to send scan-completed alert:", error instanceof Error ? error.message : error);
+  }
+}
+
 let running = false;
 
 /**
@@ -195,6 +248,10 @@ export async function runScanBatch(maxScans = MAX_SCANS): Promise<ScanBatchResul
         ).catch(() => undefined);
         await prisma.scanJob.updateMany({ where: { jobId: scan.id }, data: { status: "failed" } }).catch(() => undefined);
       }
+    }
+
+    if (result.processed > 0) {
+      await notifyBatchComplete();
     }
 
     return result;
