@@ -3,34 +3,14 @@
  * Secrets are never logged. Missing production secrets fail fast.
  */
 
-// Hostinger lsnode launches the app with fd 0 already pointing at a socket.
-// When Node lazily creates process.stdin it calls uv_pipe_open(0), which fails
-// with `open EEXIST` and crashes ESM builtin facade sync (this is what broke
-// scans). Point fd 0 at /dev/null before that can happen, and keep a dummy
-// stdin stream so nothing tries to read from it.
+// Hostinger lsnode launches the app with fd 0 pointing at a live socket held
+// by its supervisor. Do NOT close fd 0 (the supervisor restarts the app on
+// EOF). Instead make process.stdin harmless so a lazy stdin init cannot throw
+// `open EEXIST` during ESM builtin facade sync.
 try {
   if (process.env.NEXT_RUNTIME !== "edge") {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require("node:fs") as typeof import("node:fs");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { Readable } = require("node:stream") as typeof import("node:stream");
-
-    if (process.platform !== "win32") {
-      try {
-        fs.closeSync(0);
-        const fd = fs.openSync("/dev/null", "r");
-        if (fd !== 0) {
-          // Extremely unlikely at startup; leave the fd closed if so.
-          try {
-            fs.closeSync(fd);
-          } catch {
-            // ignore
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
 
     const dummy = new Readable({ read() {} });
     Object.defineProperty(process, "stdin", {
