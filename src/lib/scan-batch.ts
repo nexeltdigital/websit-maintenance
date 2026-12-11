@@ -169,7 +169,7 @@ async function notifyBatchComplete(): Promise<void> {
     ]);
     const avgHealth = health._avg.healthScore;
     const channels = Array.from(
-      new Set([...(settings.notificationChannels ?? []), ...(env.notifications.emailTo ? ["email"] : [])])
+      new Set([...(settings.notificationChannels ?? []), ...(env.notifications.emailTo || env.notifications.emailCc ? ["email"] : [])])
     );
 
     const lines = [

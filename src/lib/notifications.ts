@@ -162,11 +162,9 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
 
     const baseChannels =
       input.channels ?? (settings.notificationChannels.length > 0 ? settings.notificationChannels : env.notifications.channels);
-    // All report/alert emails must go out when a recipient is configured, even
-    // if the stored channel list only contains "console".
-    const channels = Array.from(
-      new Set([...(baseChannels ?? []), ...(env.notifications.emailTo || env.notifications.emailCc ? ["email"] : [])])
-    );
+    // Only send email for notifications that explicitly request it (aggregated
+    // reports). Per-site/per-issue alerts stay in-app to avoid mail spam.
+    const channels = Array.from(new Set(baseChannels ?? []));
     const results = await Promise.all(channels.map((channel) => deliverToChannel(channel, input, channels)));
     const delivered = results.filter((r) => r.ok).map((r) => r.channel);
     const errors: Record<string, string> = {};

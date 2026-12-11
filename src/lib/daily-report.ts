@@ -325,7 +325,7 @@ export async function sendDailyReport(options?: { force?: boolean; since?: Date 
   const channels = Array.from(
     new Set([
       ...(settings.notificationChannels ?? []),
-      ...(env.notifications.emailTo ? ["email"] : []),
+      ...(env.notifications.emailTo || env.notifications.emailCc ? ["email"] : []),
     ])
   );
 
@@ -440,12 +440,14 @@ export async function sendDownWebsitesReport(options?: { force?: boolean }): Pro
     }
   }
 
+  const channels = Array.from(new Set([...(settings.notificationChannels ?? []), ...(env.notifications.emailTo || env.notifications.emailCc ? ["email"] : [])]));
   const result = await notify({
     type: "SITE_DOWN",
     severity: "CRITICAL",
     title,
     message: text,
     html,
+    channels,
     metadata: { downCount: downSites.length, generatedAt: now.toISOString(), kind: "down-sites-report" },
   });
 
