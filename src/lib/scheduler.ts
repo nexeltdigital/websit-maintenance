@@ -47,7 +47,7 @@ export function startInProcessScheduler(): void {
         );
       }
     } catch (error) {
-      console.error("[scheduler] scan batch failed:", error instanceof Error ? error.message : error);
+      console.error("[scheduler] scan batch failed:", error instanceof Error ? error.stack ?? error.message : error);
     } finally {
       scanBusy = false;
     }
@@ -87,8 +87,10 @@ export function startInProcessScheduler(): void {
       const now = zonedNow(settings.scanTimezone);
       const target = minutesOfDay(settings.dailyDigestTime) ?? 9 * 60;
       const current = now.hour * 60 + now.minute;
-      // Send once between the configured time and two hours after it.
-      if (current < target || current > target + 120) return;
+      // Send once per day at/after the configured time. If the server starts
+      // later in the day it still sends (notification de-duplication prevents
+      // a second email), instead of silently skipping the whole day.
+      if (current < target) return;
 
       const dayKey = `${now.year}-${String(now.month).padStart(2, "0")}-${String(now.day).padStart(2, "0")}`;
       if (state.lastReportDay === dayKey) return;

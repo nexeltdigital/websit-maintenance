@@ -11,6 +11,12 @@ export async function register() {
         configurable: true,
         enumerable: true,
       });
+      // lsnode's process.getStdin() throws `open EEXIST`; short-circuit it.
+      Object.defineProperty(process, "getStdin", {
+        value: () => dummy,
+        writable: true,
+        configurable: true,
+      });
     } catch {
       // ignore
     }

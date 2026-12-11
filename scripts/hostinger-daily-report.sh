@@ -33,6 +33,11 @@ if [ -z "$CRON_SECRET" ] || [ -z "$APP_URL" ]; then
 fi
 
 APP_URL="${APP_URL%/}"
+# APP_URL is sometimes stored without a scheme (e.g. domain.hostingersite.com).
+case "$APP_URL" in
+  http://*|https://*) ;;
+  *) APP_URL="https://$APP_URL" ;;
+esac
 URL="$APP_URL/api/internal/cron/daily-report"
 if [ "$FORCE_DAILY_REPORT" = "1" ] || [ "$FORCE_DAILY_REPORT" = "true" ]; then
   URL="$URL?force=1"

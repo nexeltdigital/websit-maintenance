@@ -16,6 +16,13 @@ try {
       configurable: true,
       enumerable: true,
     });
+    // Node internals call process.getStdin() (not process.stdin) and on
+    // lsnode that open() throws EEXIST. Always return the dummy stream.
+    Object.defineProperty(process, "getStdin", {
+      value: () => dummy,
+      writable: true,
+      configurable: true,
+    });
   }
 } catch {
   // ignore

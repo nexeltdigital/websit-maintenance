@@ -38,6 +38,11 @@ SCAN_BATCH_MAX="${WORKER_ONCE_MAX:-${SCAN_BATCH_MAX:-2}}"
 
 if [ -n "$CRON_SECRET" ] && [ -n "$APP_URL" ]; then
   APP_URL="${APP_URL%/}"
+  # APP_URL is sometimes stored without a scheme.
+  case "$APP_URL" in
+    http://*|https://*) ;;
+    *) APP_URL="https://$APP_URL" ;;
+  esac
   URL="$APP_URL/api/internal/cron/scans?max=$SCAN_BATCH_MAX"
   echo "Calling $APP_URL/api/internal/cron/scans" >>"$LOG"
   HTTP_CODE=$(curl -sS -m 280 -o "$ROOT/logs/worker-cron-last.json" -w "%{http_code}" \
