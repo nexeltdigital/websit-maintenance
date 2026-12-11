@@ -8,11 +8,57 @@ export type NotifyInput = {
   severity?: Severity;
   title: string;
   message: string;
+  /** Optional HTML body (used by email); falls back to plain text. */
+  html?: string;
   websiteId?: string | null;
   issueId?: string | null;
   metadata?: Record<string, unknown>;
   dedupeHours?: number;
+  /** Override the configured channels for this notification only. */
+  channels?: string[];
 };
+
+export type NotifyResult = {
+  created: boolean;
+  notificationId?: string;
+  delivered: string[];
+  errors: Record<string, string>;
+};
+
+/** Send an email using the configured SMTP transport. */
+export async function sendEmail(input: {
+  subject: string;
+  text: string;
+  html?: string;
+  to?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const to = (input.to ?? env.notifications.emailTo).trim();
+  if (!env.notifications.smtp.host || !to) {
+    return { ok: false, error: "SMTP not configured" };
+  }
+  try {
+    const nodemailer = await import("nodemailer");
+    const transporter = nodemailer.createTransport({
+      host: env.notifications.smtp.host,
+      port: env.notifications.smtp.port,
+      secure: env.notifications.smtp.port === 465,
+      auth:
+        env.notifications.smtp.user && env.notifications.smtp.password
+          ? { user: env.notifications.smtp.user, pass: env.notifications.smtp.password }
+          : undefined,
+    });
+    await transporter.sendMail({
+      from: env.notifications.smtp.from,
+      to,
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+    });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "delivery failed" };
+  }
+}
 
 async function deliverToChannel(
   channel: string,
@@ -58,24 +104,14 @@ async function deliverToChannel(
       });
       return { channel, ok: response.ok, error: response.ok ? undefined : `HTTP ${response.status}` };
     }
-    if (channel === "email" && env.notifications.smtp.host && env.notifications.emailTo) {
-      const nodemailer = await import("nodemailer");
-      const transporter = nodemailer.createTransport({
-        host: env.notifications.smtp.host,
-        port: env.notifications.smtp.port,
-        secure: env.notifications.smtp.port === 465,
-        auth:
-          env.notifications.smtp.user && env.notifications.smtp.password
-            ? { user: env.notifications.smtp.user, pass: env.notifications.smtp.password }
-            : undefined,
-      });
-      await transporter.sendMail({
-        from: env.notifications.smtp.from,
-        to: env.notifications.emailTo,
+    if (channel === "email") {
+      const text = `${input.message}\n\nSeverity: ${input.severity ?? "MEDIUM"}\nType: ${input.type}\nSent: ${new Date().toISOString()}`;
+      const result = await sendEmail({
         subject: `[Nexelt Website Manager Agent] ${input.title}`,
-        text: `${input.message}\n\nSeverity: ${input.severity ?? "MEDIUM"}\nType: ${input.type}\nSent: ${new Date().toISOString()}`,
+        text,
+        html: input.html,
       });
-      return { channel, ok: true };
+      return { channel, ok: result.ok, error: result.error };
     }
     return { channel, ok: false, error: "not configured" };
   } catch (error) {
@@ -84,23 +120,23 @@ async function deliverToChannel(
 }
 
 /** Persist an in-app notification and fan out to configured providers. */
-export async function notify(input: NotifyInput): Promise<void> {
+export async function notify(input: NotifyInput): Promise<NotifyResult> {
   try {
     const settings = await getSettings();
-    if (!settings.notificationsEnabled) return;
+    if (!settings.notificationsEnabled) return { created: false, delivered: [], errors: { all: "notifications disabled" } };
 
     // De-duplicate noisy recurring alerts (e.g. a site that stays down).
-    if (input.dedupeHours && input.websiteId) {
+    if (input.dedupeHours) {
       const since = new Date(Date.now() - input.dedupeHours * 3600_000);
       const existing = await prisma.notification.findFirst({
         where: {
-          websiteId: input.websiteId,
           type: input.type,
+          ...(input.websiteId ? { websiteId: input.websiteId } : {}),
           createdAt: { gte: since },
         },
         select: { id: true },
       });
-      if (existing) return;
+      if (existing) return { created: false, delivered: [], errors: { dedupe: "already sent recently" } };
     }
 
     const notification = await prisma.notification.create({
@@ -114,9 +150,13 @@ export async function notify(input: NotifyInput): Promise<void> {
       },
     });
 
-    const channels = settings.notificationChannels.length > 0 ? settings.notificationChannels : env.notifications.channels;
+    const channels = input.channels ?? (settings.notificationChannels.length > 0 ? settings.notificationChannels : env.notifications.channels);
     const results = await Promise.all(channels.map((channel) => deliverToChannel(channel, input, channels)));
     const delivered = results.filter((r) => r.ok).map((r) => r.channel);
+    const errors: Record<string, string> = {};
+    for (const result of results) {
+      if (!result.ok && result.error) errors[result.channel] = result.error;
+    }
 
     if (delivered.length > 0) {
       await prisma.notification.update({
@@ -124,8 +164,11 @@ export async function notify(input: NotifyInput): Promise<void> {
         data: { sentAt: new Date(), channel: delivered.join(",") },
       });
     }
+
+    return { created: true, notificationId: notification.id, delivered, errors };
   } catch (error) {
     console.error("[notify] failed", error);
+    return { created: false, delivered: [], errors: { notify: error instanceof Error ? error.message : "failed" } };
   }
 }
 
@@ -204,17 +247,8 @@ export async function notifyScanResults(input: ScanNotificationInput): Promise<v
     });
   }
 
-  if (settings.dailyDigest && input.status !== "FAILED") {
-    await notify({
-      type: "SCAN_COMPLETED",
-      severity: input.counts.critical > 0 ? "HIGH" : "LOW",
-      title: `Scan completed: ${w.name}`,
-      message: `Health score ${input.healthScore}/100 with ${input.counts.critical} critical, ${input.counts.high} high, ${input.counts.medium} medium issues.`,
-      websiteId: w.id,
-      dedupeHours: 1,
-      metadata: { scanId: input.scanId },
-    });
-  }
+  // The daily digest is a single aggregated email built by src/lib/daily-report.ts.
+  // Do not emit one email per scan here.
 }
 
 export async function markNotificationsRead(ids?: string[]): Promise<number> {

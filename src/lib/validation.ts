@@ -96,6 +96,7 @@ export const settingsSchema = z.object({
   aiProvider: z.enum(["none", "openai", "gemini", "openrouter"]).optional(),
   aiModel: z.string().max(120).optional(),
   dailyDigest: z.boolean().optional(),
+  dailyDigestTime: z.string().regex(/^$|^([01]\d|2[0-3]):([0-5]\d)$/, "Use HH:MM (24h)").optional(),
   maintenanceWindow: z.string().max(120).optional(),
   defaultFrequency: z.enum(frequencies).optional(),
   scheduledScanTime: z.string().regex(/^$|^([01]\d|2[0-3]):([0-5]\d)$/, "Use HH:MM (24h) or leave empty").optional(),

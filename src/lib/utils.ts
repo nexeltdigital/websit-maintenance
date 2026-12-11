@@ -283,3 +283,9 @@ export function cnStatusFromScore(score: number): "HEALTHY" | "WARNING" | "CRITI
   if (score >= 60) return "WARNING";
   return "CRITICAL";
 }
+
+/** Current wall-clock parts in an IANA timezone (falls back to UTC). */
+export function zonedNow(timeZone?: string | null): { year: number; month: number; day: number; hour: number; minute: number; second: number } {
+  return zonedParts(new Date(), safeTimeZone(timeZone));
+}
+

@@ -52,6 +52,7 @@ type PlatformSettings = {
   aiProvider: string;
   aiModel: string;
   dailyDigest: boolean;
+  dailyDigestTime: string;
   maintenanceWindow: string;
   defaultFrequency: string;
   scheduledScanTime: string;
@@ -172,6 +173,7 @@ export default function SettingsPage() {
       aiProvider: form.aiProvider,
       aiModel: form.aiModel,
       dailyDigest: form.dailyDigest,
+      dailyDigestTime: form.dailyDigestTime,
       maintenanceWindow: form.maintenanceWindow,
       defaultFrequency: form.defaultFrequency,
       scheduledScanTime: form.scheduledScanTime,
@@ -283,6 +285,9 @@ export default function SettingsPage() {
                 <Select id="scanTimezone" value={form.scanTimezone} disabled={!isAdmin} onChange={(event) => patchForm("scanTimezone", event.target.value)}>
                   {["Asia/Kolkata","UTC","Asia/Dubai","Europe/London","America/New_York","America/Los_Angeles","Asia/Singapore","Australia/Sydney"].map((tz) => <option key={tz} value={tz}>{tz}</option>)}
                 </Select>
+              </Field>
+              <Field label="Daily report time" htmlFor="dailyDigestTime" hint="One summary email is sent at this time (same timezone), after scans start.">
+                <Input id="dailyDigestTime" type="time" value={form.dailyDigestTime} disabled={!isAdmin} onChange={(event) => patchForm("dailyDigestTime", event.target.value)} />
               </Field>
               <Field label="Maintenance window" htmlFor="maintenanceWindow" hint="Free text shown to the team, e.g. Sundays 02:00-04:00 UTC.">
                 <Input id="maintenanceWindow" value={form.maintenanceWindow} disabled={!isAdmin} onChange={(event) => patchForm("maintenanceWindow", event.target.value)} placeholder="Sundays 02:00-04:00 UTC" />
@@ -404,8 +409,8 @@ export default function SettingsPage() {
               <Checkbox
                 checked={form.dailyDigest}
                 onChange={(checked) => patchForm("dailyDigest", checked)}
-                label="Send a daily digest"
-                description="The worker creates a daily summary at 08:00 using completed scans from the previous day."
+                label="Send a daily report email"
+                description="The app sends one summary email at the daily report time, covering scans, downtime, new and fixed issues."
                 disabled={!isAdmin}
               />
             </div>

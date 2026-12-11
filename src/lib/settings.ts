@@ -10,6 +10,8 @@ export type PlatformSettings = {
   aiProvider: string;
   aiModel: string;
   dailyDigest: boolean;
+  /** Preferred daily report time in HH:MM (24h), interpreted in scanTimezone. */
+  dailyDigestTime: string;
   maintenanceWindow: string;
   defaultFrequency: string;
   /** Preferred daily/weekly/monthly scan time in HH:MM (24h). Empty = rolling schedule. */
@@ -27,7 +29,8 @@ export const defaultSettings: PlatformSettings = {
   performanceDropThreshold: 15,
   aiProvider: "none",
   aiModel: "",
-  dailyDigest: false,
+  dailyDigest: true,
+  dailyDigestTime: "09:00",
   maintenanceWindow: "",
   defaultFrequency: "WEEKLY",
   scheduledScanTime: "08:00",

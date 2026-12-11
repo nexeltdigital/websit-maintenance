@@ -14,5 +14,14 @@ export async function register() {
     } catch {
       // ignore
     }
+
+    // Process scans and send the daily report inside the app server process.
+    // This replaces the need for a separate worker or per-minute host cron.
+    try {
+      const { startInProcessScheduler } = await import("./lib/scheduler");
+      startInProcessScheduler();
+    } catch (error) {
+      console.error("[instrumentation] failed to start in-process scheduler:", error);
+    }
   }
 }
