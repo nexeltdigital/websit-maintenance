@@ -1,4 +1,4 @@
-import * as chromeLauncher from "chrome-launcher";
+import type { LaunchedChrome } from "chrome-launcher";
 import { env } from "@/lib/env";
 import { resolveChromePath } from "./browser";
 
@@ -74,12 +74,17 @@ export async function runLighthouse(url: string): Promise<LighthouseResult> {
   const chromePath = resolveChromePath();
   if (!chromePath) return unavailable("No Chrome executable found for Lighthouse");
 
-  let chrome: chromeLauncher.LaunchedChrome | undefined;
+  let chrome: LaunchedChrome | undefined;
   try {
-    // Lighthouse is ESM-only. A static import is transformed to CJS by tsx
-    // in the worker, which breaks its `import.meta.url` handling. A native
-    // dynamic import keeps it as ESM in both Next.js and the worker.
-    const { default: lighthouse } = await import("lighthouse");
+    // Lighthouse and chrome-launcher are ESM-only. Import them lazily (never
+    // at module load) so hosts that cannot initialize Node's stdin socket
+    // (Hostinger/lsnode returns `open EEXIST`) are unaffected when Lighthouse
+    // is disabled. A native dynamic import also keeps them as ESM in both
+    // Next.js and the standalone worker.
+    const [{ default: lighthouse }, chromeLauncher] = await Promise.all([
+      import("lighthouse"),
+      import("chrome-launcher"),
+    ]);
 
     chrome = await chromeLauncher.launch({
       chromePath,
