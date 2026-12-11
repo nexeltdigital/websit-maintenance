@@ -25,7 +25,7 @@ export type NotifyResult = {
   errors: Record<string, string>;
 };
 
-/** Send an email using the configured SMTP transport. */
+/** Send an email using SMTP when configured, otherwise Hostinger's local sendmail. */
 export async function sendEmail(input: {
   subject: string;
   text: string;
@@ -33,21 +33,28 @@ export async function sendEmail(input: {
   to?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const to = (input.to ?? env.notifications.emailTo).trim();
-  if (!env.notifications.smtp.host || !to) {
-    return { ok: false, error: "SMTP not configured" };
+  if (!to) {
+    return { ok: false, error: "No email recipient configured (NOTIFY_EMAIL_TO)" };
   }
   try {
     const nodemailer = await import("nodemailer");
-    const transporter = nodemailer.createTransport({
-      host: env.notifications.smtp.host,
-      port: env.notifications.smtp.port,
-      secure: env.notifications.smtp.port === 465,
-      auth:
-        env.notifications.smtp.user && env.notifications.smtp.password
-          ? { user: env.notifications.smtp.user, pass: env.notifications.smtp.password }
-          : undefined,
-    });
-    await transporter.sendMail({
+    const transport = env.notifications.smtp.host
+      ? nodemailer.createTransport({
+          host: env.notifications.smtp.host,
+          port: env.notifications.smtp.port,
+          secure: env.notifications.smtp.port === 465,
+          auth:
+            env.notifications.smtp.user && env.notifications.smtp.password
+              ? { user: env.notifications.smtp.user, pass: env.notifications.smtp.password }
+              : undefined,
+        })
+      : nodemailer.createTransport({
+          // Shared hosting usually provides a local MTA; this needs no password.
+          sendmail: true,
+          newline: "unix",
+          path: process.env.SENDMAIL_PATH?.trim() || "/usr/sbin/sendmail",
+        });
+    await transport.sendMail({
       from: env.notifications.smtp.from,
       to,
       subject: input.subject,

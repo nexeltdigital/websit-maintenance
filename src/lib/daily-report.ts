@@ -325,7 +325,7 @@ export async function sendDailyReport(options?: { force?: boolean; since?: Date 
   const channels = Array.from(
     new Set([
       ...(settings.notificationChannels ?? []),
-      ...(env.notifications.smtp.host && env.notifications.emailTo ? ["email"] : []),
+      ...(env.notifications.emailTo ? ["email"] : []),
     ])
   );
 
