@@ -358,3 +358,102 @@ export async function sendDailyReport(options?: { force?: boolean; since?: Date 
 
   return { sent: result.created, emailed, reason, notification: result, data };
 }
+
+export async function sendDownWebsitesReport(options?: { force?: boolean }): Promise<{
+  sent: boolean;
+  emailed: boolean;
+  downCount: number;
+  reason?: string;
+}> {
+  const settings = await getSettings();
+  if (!settings.notificationsEnabled && !options?.force) {
+    return { sent: false, emailed: false, downCount: 0, reason: "notifications disabled" };
+  }
+
+  const downSites = await prisma.website.findMany({
+    where: { status: "DOWN" },
+    select: { id: true, name: true, url: true, clientName: true, lastScanAt: true, healthScore: true },
+    orderBy: [{ lastScanAt: "desc" }, { name: "asc" }],
+    take: 200,
+  });
+
+  if (downSites.length === 0) {
+    return { sent: false, emailed: false, downCount: 0, reason: "no down websites" };
+  }
+
+  const now = new Date();
+  const stamp = now.toLocaleString("en-IN", { timeZone: settings.scanTimezone || "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
+  const lines = downSites.map((s, i) => {
+    const last = s.lastScanAt
+      ? s.lastScanAt.toLocaleString("en-IN", { timeZone: settings.scanTimezone || "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })
+      : "never";
+    return `${i + 1}. ${s.name} (${s.clientName})\n   ${s.url}\n   Last scan: ${last}`;
+  });
+
+  const title = `Down websites report: ${downSites.length} site(s) down`;
+  const text = [
+    `Down websites report (${stamp} ${settings.scanTimezone || "Asia/Kolkata"})`,
+    "",
+    `${downSites.length} website(s) are currently marked DOWN.`,
+    "",
+    ...lines,
+    "",
+    `Dashboard: ${env.appUrl}/websites`,
+  ].join("\n");
+
+  const htmlRows = downSites
+    .map(
+      (s) => `<tr>
+        <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(s.name)}</td>
+        <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(s.clientName)}</td>
+        <td style="padding:8px;border-bottom:1px solid #e2e8f0;"><a href="${escapeHtml(s.url)}">${escapeHtml(s.url)}</a></td>
+        <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${s.lastScanAt ? escapeHtml(s.lastScanAt.toLocaleString("en-IN", { timeZone: settings.scanTimezone || "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })) : "never"}</td>
+      </tr>`
+    )
+    .join("");
+
+  const html = `<!doctype html><html><body style="margin:0;background:#f8fafc;font-family:Arial,sans-serif;color:#0f172a;">
+  <div style="max-width:900px;margin:0 auto;padding:24px;">
+    <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;">
+      <p style="margin:0 0 6px;font-size:12px;letter-spacing:.08em;color:#dc2626;font-weight:700;">NEXELT WEBSITE MANAGER AGENT</p>
+      <h1 style="margin:0 0 8px;font-size:24px;">Down websites report</h1>
+      <p style="margin:0 0 18px;color:#475569;">${escapeHtml(stamp)} (${escapeHtml(settings.scanTimezone || "Asia/Kolkata")}) — <strong>${downSites.length}</strong> website(s) currently down.</p>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead><tr style="text-align:left;background:#f8fafc;">
+          <th style="padding:8px;">Website</th><th style="padding:8px;">Client</th><th style="padding:8px;">URL</th><th style="padding:8px;">Last scan</th>
+        </tr></thead>
+        <tbody>${htmlRows || '<tr><td colspan="4" style="padding:12px;color:#64748b;">No down websites.</td></tr>'}</tbody>
+      </table>
+      <p style="margin:20px 0 0;font-size:12px;color:#64748b;">Dashboard: <a href="${escapeHtml(env.appUrl)}/websites" style="color:#2563eb;">${escapeHtml(env.appUrl)}/websites</a></p>
+    </div>
+  </div>
+</body></html>`;
+
+  if (!options?.force) {
+    const since = new Date(Date.now() - 3 * 3600_000);
+    const existing = await prisma.notification.findFirst({
+      where: { title: { startsWith: "Down websites report:" }, createdAt: { gte: since } },
+      select: { id: true },
+    });
+    if (existing) {
+      return { sent: false, emailed: false, downCount: downSites.length, reason: "already sent recently" };
+    }
+  }
+
+  const result = await notify({
+    type: "SITE_DOWN",
+    severity: "CRITICAL",
+    title,
+    message: text,
+    html,
+    metadata: { downCount: downSites.length, generatedAt: now.toISOString(), kind: "down-sites-report" },
+  });
+
+  const emailed = result.delivered.includes("email");
+  return {
+    sent: result.created,
+    emailed,
+    downCount: downSites.length,
+    reason: !result.created ? result.errors.dedupe ?? result.errors.all : emailed ? undefined : result.errors.email,
+  };
+}

@@ -102,6 +102,7 @@ export const env = {
       .map((c) => c.trim().toLowerCase())
       .filter(Boolean),
     emailTo: process.env.NOTIFY_EMAIL_TO?.trim() || "",
+    emailCc: process.env.NOTIFY_EMAIL_CC?.trim() || "",
     smtp: {
       host: process.env.SMTP_HOST?.trim() || "",
       port: int("SMTP_PORT", 587),

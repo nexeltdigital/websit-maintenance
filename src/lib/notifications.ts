@@ -31,9 +31,11 @@ export async function sendEmail(input: {
   text: string;
   html?: string;
   to?: string;
+  cc?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const to = (input.to ?? env.notifications.emailTo).trim();
-  if (!to) {
+  const cc = (input.cc ?? env.notifications.emailCc).trim();
+  if (!to && !cc) {
     return { ok: false, error: "No email recipient configured (NOTIFY_EMAIL_TO)" };
   }
   try {
@@ -56,7 +58,8 @@ export async function sendEmail(input: {
         });
     await transport.sendMail({
       from: env.notifications.smtp.from,
-      to,
+      to: to || undefined,
+      cc: cc || undefined,
       subject: input.subject,
       text: input.text,
       html: input.html,
@@ -157,7 +160,13 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
       },
     });
 
-    const channels = input.channels ?? (settings.notificationChannels.length > 0 ? settings.notificationChannels : env.notifications.channels);
+    const baseChannels =
+      input.channels ?? (settings.notificationChannels.length > 0 ? settings.notificationChannels : env.notifications.channels);
+    // All report/alert emails must go out when a recipient is configured, even
+    // if the stored channel list only contains "console".
+    const channels = Array.from(
+      new Set([...(baseChannels ?? []), ...(env.notifications.emailTo || env.notifications.emailCc ? ["email"] : [])])
+    );
     const results = await Promise.all(channels.map((channel) => deliverToChannel(channel, input, channels)));
     const delivered = results.filter((r) => r.ok).map((r) => r.channel);
     const errors: Record<string, string> = {};

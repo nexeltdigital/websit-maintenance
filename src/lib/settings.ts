@@ -33,7 +33,7 @@ export const defaultSettings: PlatformSettings = {
   dailyDigestTime: "09:00",
   maintenanceWindow: "",
   defaultFrequency: "WEEKLY",
-  scheduledScanTime: "08:00",
+  scheduledScanTime: "07:00",
   scanTimezone: "Asia/Kolkata",
 };
 

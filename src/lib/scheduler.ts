@@ -127,7 +127,30 @@ export function startInProcessScheduler(): void {
   state.reportTimer = setInterval(() => void reportTick(), 5 * 60_000);
   setTimeout(() => void reportTick(), 30_000);
 
+  // Down websites summary every 3 hours (email + in-app). Dedupe prevents repeats.
+  let downReportBusy = false;
+  const downReportTick = async () => {
+    if (downReportBusy) return;
+    downReportBusy = true;
+    try {
+      const { sendDownWebsitesReport } = await import("./daily-report");
+      const result = await sendDownWebsitesReport();
+      if (result.sent) {
+        console.log(`[scheduler] down websites report sent (down=${result.downCount}, email=${result.emailed})`);
+      } else if (result.reason && result.reason !== "already sent recently" && result.reason !== "no down websites") {
+        console.warn(`[scheduler] down websites report skipped: ${result.reason}`);
+      }
+    } catch (error) {
+      console.error("[scheduler] down websites report failed:", error instanceof Error ? error.message : error);
+    } finally {
+      downReportBusy = false;
+    }
+  };
+  const downReportTimer = setInterval(() => void downReportTick(), 3 * 60 * 60_000);
+  downReportTimer.unref?.();
+  setTimeout(() => void downReportTick(), 60_000);
+
   console.log(
-    `[scheduler] in-process scans enabled (batch=${batchSize}, tick=${scanTickMs}ms); daily report checked every 5 minutes`
+    `[scheduler] in-process scans enabled (batch=${batchSize}, tick=${scanTickMs}ms); daily report checked every 5 minutes; down report every 3 hours`
   );
 }
