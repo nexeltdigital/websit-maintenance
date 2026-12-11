@@ -35,12 +35,23 @@ export function startInProcessScheduler(): void {
   const batchSize = Math.max(1, Math.min(10, Number.parseInt(process.env.SCAN_TICK_BATCH ?? "3", 10) || 3));
 
   let scanBusy = false;
+  let scanTimer: NodeJS.Timeout | undefined;
+  const scheduleNextScan = (delayMs: number) => {
+    if (scanTimer) clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => void scanTick(), delayMs);
+    state.scanTimer = scanTimer;
+  };
   const scanTick = async () => {
-    if (scanBusy) return;
+    if (scanBusy) {
+      scheduleNextScan(scanTickMs);
+      return;
+    }
     scanBusy = true;
+    let didWork = false;
     try {
       const { runScanBatch } = await import("./scan-batch");
       const result = await runScanBatch(batchSize);
+      didWork = result.claimed > 0 || result.processed > 0;
       if (result.scheduled || result.claimed || result.requeuedStale) {
         console.log(
           `[scheduler] scans: scheduled=${result.scheduled} claimed=${result.claimed} processed=${result.processed} requeuedStale=${result.requeuedStale}`
@@ -50,12 +61,15 @@ export function startInProcessScheduler(): void {
       console.error("[scheduler] scan batch failed:", error instanceof Error ? error.stack ?? error.message : error);
     } finally {
       scanBusy = false;
+      // A 3-scan batch takes about as long as the tick itself, so a fixed
+      // interval wasted every other tick. Continue immediately while there is
+      // queued work, and only idle-poll when the queue is empty.
+      scheduleNextScan(didWork ? 2_000 : scanTickMs);
     }
   };
 
-  state.scanTimer = setInterval(() => void scanTick(), scanTickMs);
-  setTimeout(() => void scanTick(), 15_000);
-
+  state.scanTimer = scanTimer;
+  scheduleNextScan(15_000);
   // Keep a few pooled connections warm (Hostinger MariaDB closes idle ones
   // after ~20s) and self-heal if the Prisma query engine ever panics.
   const keepAlive = setInterval(async () => {
