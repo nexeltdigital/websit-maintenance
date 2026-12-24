@@ -104,7 +104,7 @@ export default function LoginPage() {
                 id="email"
                 type="email"
                 autoComplete="email"
-                placeholder="admin@nexelt-website-manager-agent.local"
+                placeholder="Email address"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 required
