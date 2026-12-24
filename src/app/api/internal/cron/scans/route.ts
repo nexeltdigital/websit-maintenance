@@ -31,8 +31,13 @@ async function handle(request: Request) {
 
   try {
     const { runScanBatch } = await import("@/lib/scan-batch");
-    const result = await runScanBatch(max);
-    return NextResponse.json({ ok: true, ...result });
+    const { runScheduledReports } = await import("@/lib/scheduler");
+    const [reports, result] = await Promise.all([
+      url.searchParams.get("drain") === "1" ? {} : runScheduledReports().catch(() => ({ reports: "failed" })),
+      runScanBatch(max),
+    ]);
+    const ok = !Object.values(reports).includes("failed");
+    return NextResponse.json({ ok, reports, ...result }, { status: ok ? 200 : 503 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

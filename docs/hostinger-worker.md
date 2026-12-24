@@ -1,119 +1,147 @@
-# Hostinger worker setup (scan processing)
+# WebsiteChecker on Hostinger Business
 
-Scans are created instantly but **processed by a worker**. If the worker is not
-running, scans stay `QUEUED` / `RUNNING` forever. Hostinger shared/Node hosting
-usually keeps only the web process alive, so use one of the options below.
+## Incident observed on 24 December 2026
 
-Pick the app directory first (the folder that contains `package.json`):
+hPanel had a five-minute schedule and a command starting with the same schedule.
+The 16:35 run reported `timeout: failed to run command ‘*/5’: No such file or directory`.
+The shell script never started. The former script only invoked the scan endpoint.
+The daily and three-hour report checks depended on the web process.
 
-```bash
-find ~/domains -maxdepth 3 -name package.json -not -path "*/node_modules/*"
-cd ~/domains/<your-domain>/public_html   # or wherever package.json is
-```
+The daily summaries appeared on 16, 18, 20 and 24 December at 15:41, 17:41, 17:45 and
+15:24 IST respectively. No summary appeared on 21–23 December. Scan history jumped from
+manual records on 16 December to scheduled scans on 24 December. The latest deployed
+commit was `5edb410`. Runtime logs showed the web timer starting at 16:23 and skipping
+the already-created report. Historical process exit times and inbox receipt remain unknown.
 
----
+## Activation after approval
 
-## Option 1 — SSH background worker (quick test)
-
-Works until the process is killed by a server restart or hosting idle cleanup.
-Useful to confirm scans complete.
-
-```bash
-cd ~/domains/<your-domain>/public_html
-git pull origin main
-npm install
-mkdir -p logs
-
-# detach from the SSH session
-setsid nohup npm run worker > logs/worker.log 2>&1 < /dev/null &
-sleep 3
-tail -n 40 logs/worker.log
-```
-
-Expected log line:
-
-```text
-Nexelt Website Manager Agent worker ready
-```
-
-Check it is alive:
-
-```bash
-pgrep -af "worker/index.ts"
-```
-
-Stop it:
-
-```bash
-pkill -f "worker/index.ts"
-```
-
-If it disappears after you close SSH / after a while, use Option 2 or 3.
-
----
-
-## Option 2 — Hostinger cron job (recommended for shared hosting)
-
-`npm run worker:once` processes a few queued scans and exits. A cron job runs it
-every 5 minutes, so you do not need a long-running process.
-
-1. Create `.env` in the app directory with the same values as the Hostinger
-   environment variables (cron does not inherit panel env vars):
-
-   ```env
-   NODE_ENV=production
-   APP_URL=https://your-domain.com
-   DATABASE_URL="mysql://USER:PASS@HOST:3306/DB"
-   REDIS_URL="rediss://default:PASS@HOST:6379"
-   AUTH_SECRET="same-value-as-panel"
-   APP_ENCRYPTION_KEY="same-value-as-panel"
-   WORKER_ONCE_MAX=2
-   ```
-
-2. Test it manually:
+1. Back up MySQL. Keep the existing app, database, Redis, authentication and encryption
+   settings. Apply [the additive migration](../prisma/migrations/20261224120000_whatsapp_delivery/migration.sql)
+   once. If Prisma tracks all three previous migrations use `npm run db:deploy`.
+   For a manually initialized database run only the linked CREATE TABLE in phpMyAdmin.
+   Keep all previous rows. Do not seed or reset production.
+2. Keep Node 22.x and the existing build and start commands. Configure the environment
+   below and deploy through the existing workflow. Pushing to main can trigger auto-deploy.
+3. Open **Advanced → Cron Jobs**. Replace the malformed job with a single **Custom**
+   job after the script is deployed. Enter only the following in **Command to run**.
 
    ```bash
-   cd ~/domains/<your-domain>/public_html
-   bash scripts/hostinger-cron-worker.sh
-   tail -n 40 logs/worker-cron.log
+   bash /home/u761683328/domains/kindly-lightsalmon-marten-08.hostingersite.com/hbuilds/last-source/scripts/hostinger-cron-worker.sh
    ```
 
-3. hPanel → **Advanced → Cron Jobs** → add a job:
+   Set **Minute** to every 10 minutes (`*/10`) and **Hour**, **Day**, **Month**, **Weekday**
+   to every (`*`). The schedule is `*/10 * * * *`. Keep it out of the command field.
+   hPanel uses UTC. 07:00 IST is 01:30 UTC and 09:00 IST is 03:30 UTC.
+4. Under **Settings → Scanning**, keep `Asia/Kolkata`, `07:00` for scheduled sites and
+   `09:00` for email. Keep outbound notifications and daily digest enabled.
+   Each site retains its daily, weekly, monthly or manual schedule. The 9 AM summary
+   reflects completed and outstanding work at that time. The three-hour downtime and
+   six-hour batch completion cooldowns still apply.
+5. Check **View Output** for HTTP 200, counts and report status after the next run.
+   Failed daily email handoff returns HTTP 503 and is retried on the next scheduled
+   check. Verify scheduled history, the in-app summary and inbox receipt. Avoid forced sends.
 
-   - Command:
-     `bash /home/USER/domains/<your-domain>/public_html/scripts/hostinger-cron-worker.sh`
-   - Schedule: every 5 minutes (`*/5 * * * *`)
+The script uses Node 22 to read `hbuilds/config/.env` and POST to the protected route.
+It processes batches for up to eight minutes plus the last request in flight. A new cron
+run wakes the app after inactivity. No separate worker or report cron is required.
+A killed batch's database lease expires after five minutes. Abandoned scans are requeued
+after the stale interval. See [Hostinger's Node.js cron guide](https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/).
 
-   Replace `/home/USER/...` with the real absolute path from `pwd`.
+## Server variables
 
-Notes:
+```dotenv
+NODE_ENV=production
+APP_URL=https://kindly-lightsalmon-marten-08.hostingersite.com
+IN_PROCESS_SCANS=false
+WORKER_ONCE_MAX=2
+WORKER_ONCE_STALE_MINUTES=20
+```
 
-- Each run handles up to `WORKER_ONCE_MAX` scans (default 2). Set it to `1` if
-  your plan kills cron jobs quickly.
-- Scans older than `WORKER_ONCE_STALE_MINUTES` (default 20) that are stuck in
-  `RUNNING` are requeued automatically.
-- Scheduled daily/weekly scans are also created and processed by this cron run.
+Keep `CRON_SECRET` nonempty and identical for the app and cron. Preserve `DATABASE_URL`,
+`REDIS_URL`, `AUTH_SECRET`, `APP_ENCRYPTION_KEY`, `NOTIFY_EMAIL_TO`, optional
+`NOTIFY_EMAIL_CC` and `SMTP_FROM`. No SMTP host was visible in hPanel. With an empty
+`SMTP_HOST`, Nodemailer uses `SENDMAIL_PATH` (default `/usr/sbin/sendmail`).
+If that executable is unavailable or mail is rejected, set the existing provider's
+`SMTP_HOST`, `SMTP_PORT` (465 TLS or 587 STARTTLS), `SMTP_USER`, `SMTP_PASSWORD`
+and authorized sender. Acceptance alone cannot establish inbox delivery.
 
----
+## WhatsApp Cloud API
 
-## Option 3 — Separate worker service (most reliable)
+Keep WhatsApp disabled until production sends are approved. Configure secrets only on
+the server. See [Meta's template API](https://www.postman.com/meta/whatsapp-business-platform/request/o65u5m5/send-message-template-text).
 
-Best if Hostinger cannot keep a second process alive or you want screenshots /
-Lighthouse without loading the web server.
+* `WHATSAPP_PHONE_NUMBER_ID` is the numeric sender ID in Meta API Setup.
+* `WHATSAPP_GRAPH_VERSION` is a supported Graph version including the v prefix, e.g. `v23.0`.
+* `WHATSAPP_ACCESS_TOKEN` is a system user token with `whatsapp_business_messaging` for that number.
+* `WHATSAPP_APP_SECRET` validates Meta's signed callbacks.
+* `WHATSAPP_VERIFY_TOKEN` is a separate random value shared with Meta for webhook verification.
 
-Deploy the same repo to any Node host (VPS, Render, Railway, Fly.io) and run:
+Configure [webhooks](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/) at
+`https://kindly-lightsalmon-marten-08.hostingersite.com/api/public/whatsapp`. Subscribe the
+WhatsApp Business Account to the `messages` field. Redact query strings in proxy access
+logs. Accepted requests become sent, delivered, read or failed through
+[status callbacks](https://www.postman.com/meta/whatsapp-business-platform/request/rgtfq23/message-status-update-notifications).
 
- ```bash
- npm install
- npx prisma generate
- npm run worker
- ```
+Submit body-only templates with positional text variables for Meta approval. Enter the
+approved names and language in **Settings → Notifications → WhatsApp Cloud API**.
+Names are editable. Use the following parameter order.
 
-Use exactly the same `DATABASE_URL`, `REDIS_URL`, `AUTH_SECRET`,
-`APP_ENCRYPTION_KEY` as the Hostinger app. Do **not** run a second web server
-there.
+| Default name | Example body |
+| --- | --- |
+| website_daily | Website report for {{1}}. Sites monitored {{2}}, scans completed in 24 hours {{3}}, sites down {{4}}, open issues {{5}}. Review the dashboard for details. |
+| website_down | We could not reach {{1}} at {{2}} on two checks. Please review the site. |
+| website_recovery | {{1}} at {{2}} is responding again. Monitoring continues. |
+| website_ssl | The certificate for {{1}} at {{2}} expires on {{3}} UTC. Days remaining {{4}}. Please review renewal. |
+| website_test | This is a test of your WebsiteChecker alerts. No action is needed. |
 
----
+Enter up to 20 opted-in international numbers with country codes. Save WhatsApp settings.
+The test button asks for confirmation and sends to all saved recipients. Failed requests
+and negative receipts get up to three retries after 10, 20 and 40 minutes at the next
+scheduler check. A timeout can be ambiguous if Meta accepted a message before disconnecting.
+Disabling WhatsApp cancels pending retries. Logs show the latest 20 deliveries with masked
+numbers. A failed homepage check triggers a second request after five seconds. Recovery
+follows a confirmed incident. SSL reminders use the configured warning window, once per IST day.
+
+## Local verification
+
+Run `npm test` and `npm run typecheck`. To include database integration tests, point
+`WEBSITECHECKER_TEST_DATABASE` at an empty migrated database named `websitechecker_qa`
+on 127.0.0.1 with an explicit port. Tests use local SMTP and mocked Meta and website requests.
+
+## Changed files
+
+Paths are relative to the existing WebsiteChecker project.
+
+```text
+.env.example
+docs/hostinger-worker.md
+prisma/schema.prisma
+prisma/migrations/20261224120000_whatsapp_delivery/migration.sql
+scripts/hostinger-cron-worker.sh
+src/app/(app)/settings/page.tsx
+src/app/(app)/settings/whatsapp.tsx
+src/app/api/internal/cron/daily-report/route.ts
+src/app/api/internal/cron/scans/route.ts
+src/app/api/issues/[id]/rescan/route.ts
+src/app/api/public/whatsapp/route.ts
+src/app/api/settings/route.ts
+src/app/api/settings/whatsapp/route.ts
+src/app/api/websites/[id]/scan/route.ts
+src/app/api/websites/bulk-scan/route.ts
+src/lib/daily-report.ts
+src/lib/lease.ts
+src/lib/notifications.ts
+src/lib/queue.ts
+src/lib/scan-batch.ts
+src/lib/scanner/runner.ts
+src/lib/scans.ts
+src/lib/scheduler.ts
+src/lib/settings.ts
+src/lib/whatsapp.ts
+src/worker/index.ts
+src/worker/once.ts
+tests/scheduling.test.ts
+```
 
 ## Chrome for screenshots + Lighthouse
 
@@ -141,24 +169,3 @@ npx playwright-core install chromium
 then point `CHROME_PATH` at the downloaded binary path printed by the command.
 Shared hosting may block this or miss system libraries; in that case scans will
 run HTTP-only checks or you should use Option 3 on a VPS.
-
----
-
-## Verify a scan
-
-1. In the app, open a website → **Scan**.
-2. Status should change `QUEUED → RUNNING → COMPLETED` (or `FAILED` with a
-   reason).
-3. If still `QUEUED` after 5–10 minutes:
-
-   ```bash
-   bash scripts/hostinger-diagnose.sh
-   tail -n 60 logs/worker.log          # Option 1
-   tail -n 60 logs/worker-cron.log     # Option 2
-   ```
-
-   - `redis=error`: fix `REDIS_URL` (must be reachable, e.g. Upstash `rediss://`).
-   - `db=error`: fix `DATABASE_URL`.
-   - Worker log shows `Redis error` / `ECONNREFUSED`: Redis is not reachable from
-     the server.
-   - Nothing in the log: cron is not running or the path is wrong.

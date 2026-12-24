@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { withLease } from "./lease";
 import { env } from "./env";
 import { getSettings } from "./settings";
 import type { NotificationType, Severity } from "@prisma/client";
@@ -14,6 +15,7 @@ export type NotifyInput = {
   issueId?: string | null;
   metadata?: Record<string, unknown>;
   dedupeHours?: number;
+  report?: { key: string; titlePrefix: string };
   /** Override the configured channels for this notification only. */
   channels?: string[];
 };
@@ -42,6 +44,9 @@ export async function sendEmail(input: {
     const nodemailer = await import("nodemailer");
     const transport = env.notifications.smtp.host
       ? nodemailer.createTransport({
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 20000,
           host: env.notifications.smtp.host,
           port: env.notifications.smtp.port,
           secure: env.notifications.smtp.port === 465,
@@ -56,7 +61,7 @@ export async function sendEmail(input: {
           newline: "unix",
           path: process.env.SENDMAIL_PATH?.trim() || "/usr/sbin/sendmail",
         });
-    await transport.sendMail({
+    const info = await transport.sendMail({
       from: env.notifications.smtp.from,
       to: to || undefined,
       cc: cc || undefined,
@@ -64,9 +69,14 @@ export async function sendEmail(input: {
       text: input.text,
       html: input.html,
     });
+    if ("rejected" in info && Array.isArray(info.rejected) && info.rejected.length) {
+      return { ok: false, error: "SMTP rejected one or more recipients" };
+    }
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "delivery failed" };
+    const code = (error as { code?: string })?.code;
+    return { ok: false, error: `Mail delivery failed (${code && /^[A-Z0-9_]+$/.test(code) ? code : "transport"})` };
+
   }
 }
 
@@ -131,25 +141,40 @@ async function deliverToChannel(
 
 /** Persist an in-app notification and fan out to configured providers. */
 export async function notify(input: NotifyInput): Promise<NotifyResult> {
+  if (!input.report) return dispatch(input);
+  return (await withLease("report:" + input.report.key, () => dispatch(input))) ??
+    { created: false, delivered: [], errors: { dedupe: "report already running" } };
+}
+
+async function dispatch(input: NotifyInput): Promise<NotifyResult> {
   try {
     const settings = await getSettings();
     if (!settings.notificationsEnabled) return { created: false, delivered: [], errors: { all: "notifications disabled" } };
 
     // De-duplicate noisy recurring alerts (e.g. a site that stays down).
+    let retry: { id: string; channel: string } | undefined;
     if (input.dedupeHours) {
       const since = new Date(Date.now() - input.dedupeHours * 3600_000);
       const existing = await prisma.notification.findFirst({
         where: {
           type: input.type,
           ...(input.websiteId ? { websiteId: input.websiteId } : {}),
+          ...(input.report ? { title: { startsWith: input.report.titlePrefix }, websiteId: null } : {}),
           createdAt: { gte: since },
         },
-        select: { id: true },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, channel: true },
       });
-      if (existing) return { created: false, delivered: [], errors: { dedupe: "already sent recently" } };
+      if (existing) {
+        if (input.report && input.channels?.includes("email") && !existing.channel.split(",").includes("email")) {
+          retry = existing;
+        } else {
+          return { created: false, delivered: [], errors: { dedupe: "already sent recently" } };
+        }
+      }
     }
 
-    const notification = await prisma.notification.create({
+    const notification = retry ?? await prisma.notification.create({
       data: {
         type: input.type,
         severity: input.severity ?? "MEDIUM",
@@ -164,7 +189,7 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
       input.channels ?? (settings.notificationChannels.length > 0 ? settings.notificationChannels : env.notifications.channels);
     // Only send email for notifications that explicitly request it (aggregated
     // reports). Per-site/per-issue alerts stay in-app to avoid mail spam.
-    const channels = Array.from(new Set(baseChannels ?? []));
+    const channels = retry ? ["email"] : Array.from(new Set(baseChannels ?? []));
     const results = await Promise.all(channels.map((channel) => deliverToChannel(channel, input, channels)));
     const delivered = results.filter((r) => r.ok).map((r) => r.channel);
     const errors: Record<string, string> = {};
@@ -172,14 +197,16 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
       if (!result.ok && result.error) errors[result.channel] = result.error;
     }
 
+    if (errors.email) console.warn("[notify]", input.type, errors.email);
     if (delivered.length > 0) {
+      const previous = retry && retry.channel !== "in_app" ? retry.channel.split(",") : [];
       await prisma.notification.update({
         where: { id: notification.id },
-        data: { sentAt: new Date(), channel: delivered.join(",") },
+        data: { sentAt: new Date(), channel: [...previous, ...delivered].join(",") },
       });
     }
 
-    return { created: true, notificationId: notification.id, delivered, errors };
+    return { created: !retry, notificationId: notification.id, delivered, errors };
   } catch (error) {
     console.error("[notify] failed", error);
     return { created: false, delivered: [], errors: { notify: error instanceof Error ? error.message : "failed" } };
@@ -197,11 +224,19 @@ export type ScanNotificationInput = {
   counts: { critical: number; high: number; medium: number; low: number };
   sslWarningDays: number;
   siteDown: boolean;
+  whatsappEnabled: boolean;
+  previouslyDown: boolean;
 };
 
 export async function notifyScanResults(input: ScanNotificationInput): Promise<void> {
   const settings = await getSettings();
   const w = input.website;
+
+  if (settings.notificationsEnabled && input.whatsappEnabled) {
+    const { scanWhatsApp } = await import("./whatsapp");
+    await scanWhatsApp({ ...input, confirmedDown: input.siteDown })
+      .catch(() => console.warn("[notify] WhatsApp dispatch failed", input.scanId));
+  }
 
   if (input.siteDown) {
     await notify({

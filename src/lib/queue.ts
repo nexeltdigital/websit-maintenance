@@ -73,9 +73,10 @@ export async function enqueueScan(data: ScanJobData, delayMs = 0) {
 
 export async function ensureScheduler() {
   const queue = getSystemQueue();
+  await queue.removeJobScheduler("every-5-minutes");
   await queue.upsertJobScheduler(
-    "every-5-minutes",
-    { every: 5 * 60 * 1000 },
+    "every-10-minutes",
+    { every: 10 * 60 * 1000 },
     {
       name: "schedule-due-scans",
       data: { kind: "schedule" },

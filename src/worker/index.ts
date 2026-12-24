@@ -4,11 +4,9 @@ import IORedis from "ioredis";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
 import { SCAN_QUEUE, SYSTEM_QUEUE, ensureScheduler, type ScanJobData } from "@/lib/queue";
-import { runScan } from "@/lib/scanner/runner";
+import { queueWebsite, claimScan, executeClaimedScan, requeueStaleScans } from "@/lib/scans";
 import { getSettings } from "@/lib/settings";
-import { nextScanFromFrequency } from "@/lib/utils";
-import { notify } from "@/lib/notifications";
-import { expireStaleScans } from "@/lib/scans";
+import { runScheduledReports } from "@/lib/scheduler";
 import { logger } from "./logger";
 
 const connection = new IORedis(env.redisUrl, {
@@ -22,15 +20,9 @@ async function processScan(job: Job<ScanJobData>) {
   const { scanId, websiteId, trigger } = job.data;
   logger.info(`Scan job ${job.id} started (attempt ${job.attemptsMade + 1}, trigger ${trigger})`);
 
-  await prisma.scanJob
-    .updateMany({
-      where: { jobId: scanId },
-      data: { status: "running" },
-    })
-    .catch(() => undefined);
-
+  if (!(await claimScan(scanId, websiteId, job.attemptsMade > 0))) return;
   try {
-    const outcome = await runScan(scanId, job.attemptsMade + 1);
+    const outcome = await executeClaimedScan(scanId, job.attemptsMade + 1);
     logger.info(
       `Scan ${scanId} ${outcome.status} — score ${outcome.healthScore}, ${outcome.newIssues} new issue(s)`
     );
@@ -43,11 +35,8 @@ async function processScan(job: Job<ScanJobData>) {
 
 async function enqueueDueScans(): Promise<void> {
   const now = new Date();
-  const expired = await expireStaleScans();
-  if (expired > 0) logger.info(`Expired ${expired} stale scan(s)`);
-  const settings = await getSettings().catch(() => null);
-  const scheduleOpts = { time: settings?.scheduledScanTime, timezone: settings?.scanTimezone };
-
+  await requeueStaleScans();
+  const settings = await getSettings();
   const due = await prisma.website.findMany({
     where: {
       authorized: true,
@@ -69,22 +58,8 @@ async function enqueueDueScans(): Promise<void> {
 
   for (const [index, website] of due.entries()) {
     try {
-      const next = nextScanFromFrequency(website.frequency, now, scheduleOpts);
-      const scan = await prisma.scan.create({
-        data: {
-          websiteId: website.id,
-          trigger: "SCHEDULED",
-          status: "QUEUED",
-          currentStep: "Queued",
-        },
-      });
-      await prisma.website.update({
-        where: { id: website.id },
-        data: { nextScanAt: next, lastScanStatus: "QUEUED" },
-      });
-      await prisma.scanJob.create({
-        data: { websiteId: website.id, jobId: scan.id, status: "queued", trigger: "SCHEDULED" },
-      });
+      const scan = await queueWebsite(website.id, { settings });
+      if (!scan?.created) continue;
 
       // Stagger scheduled starts to avoid a thundering herd on the queue.
       const delay = Math.min(index * 20_000, 10 * 60_000) + Math.floor(Math.random() * 5_000);
@@ -110,54 +85,12 @@ async function enqueueDueScans(): Promise<void> {
   logger.info(`Queued ${enqueued} scheduled scan(s) (${due.length - enqueued} failed).`);
 }
 
-async function buildDailySummary(): Promise<void> {
-  const since = new Date();
-  since.setHours(since.getHours() - 24);
-
-  const [total, downSites, recovered, newCritical, newSecurity, perfIssues, scans, fixed, recurring, needsReview] = await Promise.all([
-    prisma.website.count({ where: { authorized: true } }),
-    prisma.website.findMany({ where: { status: "DOWN" }, select: { name: true, clientName: true }, take: 10 }),
-    prisma.website.findMany({ where: { status: { in: ["HEALTHY", "WARNING", "CRITICAL"] }, lastScanAt: { gte: since } }, select: { name: true, clientName: true, status: true }, take: 10 }).catch(() => []),
-    prisma.issue.findMany({ where: { detectedAt: { gte: since }, severity: "CRITICAL", status: { in: ["OPEN", "IN_PROGRESS"] } }, select: { title: true, website: { select: { name: true } } }, take: 10 }),
-    prisma.issue.findMany({ where: { detectedAt: { gte: since }, category: "security", status: { in: ["OPEN", "IN_PROGRESS"] } }, select: { title: true, website: { select: { name: true } } }, take: 10 }),
-    prisma.issue.findMany({ where: { detectedAt: { gte: since }, category: "performance", status: { in: ["OPEN", "IN_PROGRESS"] } }, select: { title: true, website: { select: { name: true } } }, take: 10 }),
-    prisma.scan.count({ where: { createdAt: { gte: since } } }),
-    prisma.issue.findMany({ where: { status: "FIXED", fixedAt: { gte: since } }, select: { title: true, website: { select: { name: true } } }, take: 10 }),
-    prisma.issue.findMany({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, occurrenceCount: { gte: 3 } }, select: { title: true, occurrenceCount: true, website: { select: { name: true } } }, orderBy: { occurrenceCount: "desc" }, take: 10 }),
-    prisma.issue.count({ where: { reviewStatus: "NEEDS_REVIEW", status: { in: ["OPEN", "IN_PROGRESS"] } } }),
-  ]);
-
-  const lines = [
-    `${scans} scan(s) in last 24h across ${total} authorized website(s).`,
-    `Down: ${downSites.length}${downSites.length ? ` (${downSites.map((w) => w.name).join(", ")})` : ""}.`,
-    `New critical: ${newCritical.length}. New security: ${newSecurity.length}. New performance: ${perfIssues.length}.`,
-    `Fixed: ${fixed.length}. Recurring (>=3): ${recurring.length}. Needs review: ${needsReview}.`,
-  ];
-  if (newCritical.length) lines.push(`Critical: ${newCritical.map((i) => `${i.website.name}: ${i.title}`).slice(0, 5).join("; ")}`);
-  if (fixed.length) lines.push(`Resolved: ${fixed.map((i) => `${i.website.name}: ${i.title}`).slice(0, 5).join("; ")}`);
-  if (recurring.length) lines.push(`Recurring: ${recurring.map((i) => `${i.website.name}: ${i.title} (${i.occurrenceCount}x)`).slice(0, 5).join("; ")}`);
-  const message = lines.join("\n");
-
-  await notify({
-    type: "DAILY_SUMMARY",
-    severity: downSites.length > 0 || newCritical.length > 0 ? "HIGH" : "LOW",
-    title: "Nexelt Website Manager Agent daily maintenance summary",
-    message,
-    dedupeHours: 20,
-    metadata: { total, down: downSites.length, scans, fixed: fixed.length, newCritical: newCritical.length, newSecurity: newSecurity.length, perfIssues: perfIssues.length, recurring: recurring.length, needsReview },
-  });
-  logger.info(`Daily summary generated: ${scans} scans, ${downSites.length} down, ${fixed.length} fixed`);
-}
-
 async function processSystemJob(job: Job<{ kind: string }>) {
   logger.info(`System job ${job.name}`);
   if (job.name === "schedule-due-scans") {
-    await enqueueDueScans();
-    return;
-  }
-  if (job.name === "daily-summary") {
-    await buildDailySummary();
-    return;
+    await Promise.all([enqueueDueScans(), runScheduledReports()]);
+  } else if (job.name === "daily-summary") {
+    await runScheduledReports();
   }
 }
 
@@ -193,11 +126,7 @@ async function bootstrap() {
   await ensureScheduler();
   const { getSystemQueue } = await import("@/lib/queue");
   const systemQueue = getSystemQueue();
-  await systemQueue.upsertJobScheduler(
-    "daily-summary-8am",
-    { pattern: "0 8 * * *", tz: process.env.TZ || "UTC" },
-    { name: "daily-summary", data: { kind: "summary" } }
-  );
+  await systemQueue.removeJobScheduler("daily-summary-8am");
 
   const settings = await getSettings();
   logger.info("Nexelt Website Manager Agent worker ready");

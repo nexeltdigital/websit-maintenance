@@ -29,8 +29,9 @@ async function handle(request: Request) {
   try {
     const { sendDailyReport } = await import("@/lib/daily-report");
     const result = await sendDailyReport({ force });
+    const failed = Boolean(result.notification.errors.email || result.notification.errors.notify);
     return NextResponse.json({
-      ok: true,
+      ok: !failed,
       sent: result.sent,
       emailed: result.emailed,
       reason: result.reason,
@@ -48,7 +49,7 @@ async function handle(request: Request) {
             fixedIssues: result.data.fixedIssues,
           }
         : null,
-    });
+    }, { status: failed ? 503 : 200 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

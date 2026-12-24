@@ -38,6 +38,7 @@ import {
   Tabs,
   Textarea,
 } from "@/components/ui/primitives";
+import { WhatsAppSettingsCard } from "./whatsapp";
 import { Modal } from "@/components/ui/modal";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { cn, formatDateTime, relativeTime } from "@/lib/utils";
@@ -86,7 +87,7 @@ type TabValue = "scanning" | "ai" | "notifications" | "users" | "environment";
 
 const CHANNELS = [
   { value: "console", label: "Console log", description: "Write alerts to the worker log. Useful in development." },
-  { value: "email", label: "Email", description: "Send to the configured SMTP recipient list." },
+  { value: "email", label: "Email", description: "Send to the configured email recipients." },
   { value: "slack", label: "Slack", description: "Post to the configured incoming webhook." },
   { value: "webhook", label: "Webhook", description: "POST JSON to the configured endpoint." },
 ];
@@ -438,6 +439,7 @@ export default function SettingsPage() {
               <p className="mt-1">Repeated alerts for the same website and type are suppressed for a cooldown window. Email, Slack and webhook credentials are set in <code className="rounded bg-amber-100 px-1 dark:bg-amber-900/40">.env</code>.</p>
             </div>
           </div>
+          {isAdmin && <WhatsAppSettingsCard />}
         </div>
       ) : null}
 
@@ -528,7 +530,7 @@ export default function SettingsPage() {
                 { label: "Redis rate limiter", ok: runtime?.redisConfigured, icon: <Database className="h-3.5 w-3.5" />, detail: "Queue and outbound pacing use Redis." },
                 { label: "Lighthouse + Chrome", ok: runtime?.lighthouseEnabled && runtime?.chromeConfigured, icon: <Gauge className="h-3.5 w-3.5" />, detail: "Performance and Core Web Vitals audits." },
                 { label: "AI provider", ok: runtime?.ai.configured, icon: <Bot className="h-3.5 w-3.5" />, detail: "Optional LLM analysis with deterministic fallback." },
-                { label: "Email channel", ok: runtime?.notifications.emailConfigured, icon: <Mail className="h-3.5 w-3.5" />, detail: "SMTP host and recipient list." },
+                { label: "Email channel", ok: runtime?.notifications.emailConfigured, icon: <Mail className="h-3.5 w-3.5" />, detail: "SMTP or local sendmail and a recipient list." },
                 { label: "Slack channel", ok: runtime?.notifications.slackConfigured, icon: <Bell className="h-3.5 w-3.5" />, detail: "Incoming webhook URL." },
                 { label: "Webhook channel", ok: runtime?.notifications.webhookConfigured, icon: <Server className="h-3.5 w-3.5" />, detail: "Custom JSON POST endpoint." },
               ].map((item) => (

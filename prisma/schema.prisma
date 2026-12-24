@@ -501,3 +501,22 @@ model BugReport {
   @@index([websiteId, createdAt])
   @@index([status, createdAt])
 }
+
+// One durable delivery per event and WhatsApp recipient. Secrets stay in the environment.
+model WhatsAppDelivery {
+  id          String    @id @default(cuid())
+  eventKey    String
+  recipient   String    @db.VarChar(16)
+  kind        String    @db.VarChar(16)
+  parameters  Json
+  status      String    @default("pending") @db.VarChar(16)
+  attempts    Int       @default(0)
+  nextAttempt DateTime? @default(now())
+  messageId   String?   @unique
+  errorCode   String?   @db.VarChar(48)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([eventKey, recipient])
+  @@index([status, nextAttempt])
+}

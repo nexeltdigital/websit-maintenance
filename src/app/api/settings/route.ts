@@ -1,3 +1,4 @@
+import { accessSync, constants } from "node:fs";
 import { requireUser } from "@/lib/auth";
 import { handleApiError, ok, readJson, clientIp } from "@/lib/api";
 import { settingsSchema } from "@/lib/validation";
@@ -10,6 +11,13 @@ export async function GET() {
   try {
     await requireUser();
     const settings = await getSettings();
+    let sendmail = false;
+    if (!env.notifications.smtp.host) {
+      try {
+        accessSync(process.env.SENDMAIL_PATH?.trim() || "/usr/sbin/sendmail", constants.X_OK);
+        sendmail = true;
+      } catch { /* Local mail transport unavailable. */ }
+    }
     return ok({
       settings,
       defaults: defaultSettings,
@@ -22,7 +30,7 @@ export async function GET() {
         ai: getAiConfigSummary(),
         notifications: {
           channels: env.notifications.channels,
-          emailConfigured: Boolean(env.notifications.smtp.host && env.notifications.emailTo),
+          emailConfigured: Boolean((env.notifications.smtp.host || sendmail) && (env.notifications.emailTo || env.notifications.emailCc)),
           slackConfigured: Boolean(env.notifications.slackWebhookUrl),
           webhookConfigured: Boolean(env.notifications.webhookUrl),
         },

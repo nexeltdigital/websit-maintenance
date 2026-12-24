@@ -1,10 +1,10 @@
+import { queueWebsite } from "@/lib/scans";
 import { prisma } from "@/lib/db";
 import { requireUser, HttpError } from "@/lib/auth";
 import { handleApiError, ok, readJson, clientIp } from "@/lib/api";
 import { enqueueScan } from "@/lib/queue";
 import { audit } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
-import { expireStaleScans } from "@/lib/scans";
 import { triggerScanBatchInBackground } from "@/lib/scan-trigger";
 
 type Params = { params: Promise<{ id: string }> };
@@ -25,21 +25,13 @@ export async function POST(request: Request, { params }: Params) {
       throw new HttpError(403, "This website has not been authorized for scanning by an administrator.", "not_authorized");
     }
 
-    await expireStaleScans(id);
 
-    const active = await prisma.scan.findFirst({
-      where: { websiteId: id, status: { in: ["QUEUED", "RUNNING"] } },
-      select: { id: true, status: true },
-    });
-    if (active) {
-      return ok({ queued: false, reason: "A scan is already queued or running.", scanId: active.id }, { status: 202 });
+    const scan = await queueWebsite(id, { userId: user.id });
+    if (!scan) throw new HttpError(403, "Website unavailable for scanning.", "not_authorized");
+    if (!scan.created) {
+      return ok({ queued: false, reason: "A scan is already queued or running.", scanId: scan.id }, { status: 202 });
     }
 
-    const scan = await prisma.scan.create({
-      data: { websiteId: id, triggeredById: user.id, trigger: "MANUAL", status: "QUEUED", currentStep: "Queued" },
-    });
-    await prisma.website.update({ where: { id }, data: { lastScanStatus: "QUEUED" } });
-    await prisma.scanJob.create({ data: { websiteId: id, jobId: scan.id, status: "queued", trigger: "MANUAL" } });
     await enqueueScan({ scanId: scan.id, websiteId: id, trigger: "MANUAL" }).catch((err) => {
       console.warn(`[scan] BullMQ enqueue failed for ${scan.id}, cron/batch will pick it up:`, err instanceof Error ? err.message : err);
     });

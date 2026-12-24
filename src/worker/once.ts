@@ -1,3 +1,4 @@
+import { runScheduledReports } from "@/lib/scheduler";
 /**
  * One-shot scan worker for hosts that cannot keep a long-running background
  * process (Hostinger shared/Node hosting).
@@ -15,7 +16,7 @@ import { logger } from "./logger";
 
 async function main(): Promise<void> {
   const max = Math.max(1, Number.parseInt(process.env.WORKER_ONCE_MAX ?? "2", 10) || 2);
-  const result = await runScanBatch(max);
+  const [result] = await Promise.all([runScanBatch(max), runScheduledReports()]);
   if (result.results.length === 0 && result.scheduled === 0 && result.requeuedStale === 0) {
     logger.info("No queued scans.");
     return;

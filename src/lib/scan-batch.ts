@@ -4,8 +4,8 @@ import { isPrismaPanic, prisma, resetPrismaClient } from "@/lib/db";
 import { env } from "@/lib/env";
 import { notify } from "@/lib/notifications";
 import { SCAN_QUEUE } from "@/lib/queue";
-import { runScan } from "@/lib/scanner/runner";
-import { nextScanFromFrequency } from "@/lib/utils";
+import { queueWebsite, claimScan, executeClaimedScan, requeueStaleScans } from "./scans";
+import { withLease } from "./lease";
 import { getSettings } from "@/lib/settings";
 
 export type ScanBatchResult = {
@@ -20,21 +20,6 @@ const MAX_SCANS = Math.max(
   1,
   Number.parseInt(process.env.SCAN_BATCH_MAX ?? process.env.WORKER_ONCE_MAX ?? "2", 10) || 2
 );
-const STALE_MINUTES = Math.max(
-  5,
-  Number.parseInt(process.env.SCAN_BATCH_STALE_MINUTES ?? process.env.WORKER_ONCE_STALE_MINUTES ?? "20", 10) || 20
-);
-
-async function requeueStaleScans(): Promise<number> {
-  const cutoff = new Date(Date.now() - STALE_MINUTES * 60_000);
-  const result = await withPanicReset(() =>
-    prisma.scan.updateMany({
-      where: { status: "RUNNING", startedAt: { lt: cutoff } },
-      data: { status: "QUEUED", currentStep: "Requeued after stale run" },
-    })
-  ).catch(() => ({ count: 0 }));
-  return result.count;
-}
 
 /**
  * Run a database operation, recreating the Prisma client once if the query
@@ -64,8 +49,7 @@ async function scheduleDueScans(maxToSchedule: number): Promise<number> {
   if (capacity === 0) return 0;
 
   const now = new Date();
-  const settings = await getSettings().catch(() => null);
-  const scheduleOpts = { time: settings?.scheduledScanTime, timezone: settings?.scanTimezone };
+  const settings = await getSettings();
   const due = await withPanicReset(() =>
     prisma.website.findMany({
       where: {
@@ -77,34 +61,15 @@ async function scheduleDueScans(maxToSchedule: number): Promise<number> {
       },
       select: { id: true, name: true, frequency: true },
       orderBy: [{ nextScanAt: "asc" }, { createdAt: "asc" }],
-      take: Math.min(5, capacity),
+      take: capacity,
     })
   );
 
   let scheduled = 0;
   for (const website of due) {
     try {
-      const scan = await withPanicReset(async () => {
-        // Guard against a retry after a panic creating a duplicate.
-        const existing = await prisma.scan.findFirst({
-          where: { websiteId: website.id, status: { in: ["QUEUED", "RUNNING"] } },
-          select: { id: true },
-        });
-        if (existing) return null;
-
-        const created = await prisma.scan.create({
-          data: { websiteId: website.id, trigger: "SCHEDULED", status: "QUEUED", currentStep: "Queued" },
-        });
-        await prisma.website.update({
-          where: { id: website.id },
-          data: { nextScanAt: nextScanFromFrequency(website.frequency, now, scheduleOpts), lastScanStatus: "QUEUED" },
-        });
-        await prisma.scanJob.create({
-          data: { websiteId: website.id, jobId: created.id, status: "queued", trigger: "SCHEDULED" },
-        });
-        return created;
-      });
-      if (!scan) continue;
+      const scan = await withPanicReset(() => queueWebsite(website.id, { settings }));
+      if (!scan?.created) continue;
       scheduled += 1;
       console.log(`[scan-batch] Scheduled scan ${scan.id} for ${website.name}`);
     } catch (error) {
@@ -116,18 +81,9 @@ async function scheduleDueScans(maxToSchedule: number): Promise<number> {
   return scheduled;
 }
 
-async function claim(scanId: string): Promise<boolean> {
-  const result = await withPanicReset(() =>
-    prisma.scan.updateMany({
-      where: { id: scanId, status: "QUEUED" },
-      data: { status: "RUNNING", startedAt: new Date(), currentStep: "Starting" },
-    })
-  );
-  return result.count === 1;
-}
-
 /** Remove BullMQ waiting job so a future long-running worker cannot re-run a completed scan. */
 async function removeQueuedJob(scanId: string): Promise<void> {
+  if (!process.env.REDIS_URL) return;
   let connection: IORedis | undefined;
   try {
     connection = new IORedis(env.redisUrl, {
@@ -135,7 +91,9 @@ async function removeQueuedJob(scanId: string): Promise<void> {
       connectTimeout: 3000,
       retryStrategy: () => null,
     });
+    connection.on("error", () => {});
     const queue = new Queue(SCAN_QUEUE, { connection });
+    queue.on("error", () => {});
     await queue.remove(scanId);
     await queue.close();
   } catch {
@@ -189,6 +147,7 @@ async function notifyBatchComplete(): Promise<void> {
       title: `All scans completed — ${scansCompleted} website(s) scanned`,
       message: lines.join("\n"),
       dedupeHours: 6,
+      report: { key: "completed", titlePrefix: "All scans completed" },
       channels,
       metadata: { scansCompleted, scansFailed, openIssues, critical, high },
     });
@@ -197,65 +156,63 @@ async function notifyBatchComplete(): Promise<void> {
   }
 }
 
-let running = false;
+
 
 /**
  * Process queued/scheduled scans inside the app process. Safe to call from cron
  * endpoints or Next.js after() - no separate worker runtime required.
  */
 export async function runScanBatch(maxScans = MAX_SCANS): Promise<ScanBatchResult> {
-  if (running) {
+  const result = await withLease("scan-batch", () => processBatch(maxScans));
+  if (!result) {
     return { requeuedStale: 0, scheduled: 0, claimed: 0, processed: 0, results: [{ scanId: "", status: "SKIPPED", error: "Batch already running" }] };
   }
-  running = true;
-  try {
-    const requeuedStale = await requeueStaleScans();
-    const scheduled = await scheduleDueScans(maxScans);
+  return result;
+}
 
-    const queued = await withPanicReset(() =>
-      prisma.scan.findMany({
-        where: { status: "QUEUED" },
-        orderBy: { createdAt: "asc" },
-        take: Math.max(1, maxScans),
-        select: { id: true },
-      })
-    );
+async function processBatch(maxScans: number): Promise<ScanBatchResult> {
+  const requeuedStale = await withPanicReset(requeueStaleScans);
+  const scheduled = await scheduleDueScans(maxScans);
 
-    const result: ScanBatchResult = { requeuedStale, scheduled, claimed: 0, processed: 0, results: [] };
-    if (queued.length === 0) return result;
+  const queued = await withPanicReset(() =>
+    prisma.scan.findMany({
+      where: { status: "QUEUED" },
+      orderBy: { createdAt: "asc" },
+      take: Math.max(1, maxScans),
+      select: { id: true, websiteId: true },
+    })
+  );
 
-    for (const scan of queued) {
-      if (!(await claim(scan.id))) {
-        result.results.push({ scanId: scan.id, status: "SKIPPED", error: "Claimed by another worker" });
-        continue;
-      }
-      result.claimed += 1;
-      await removeQueuedJob(scan.id);
-      await prisma.scanJob.updateMany({ where: { jobId: scan.id }, data: { status: "running" } }).catch(() => undefined);
+  const result: ScanBatchResult = { requeuedStale, scheduled, claimed: 0, processed: 0, results: [] };
+  if (queued.length === 0) return result;
 
-      try {
-        const outcome = await withPanicReset(() => runScan(scan.id, 1));
-        result.processed += 1;
-        result.results.push({ scanId: scan.id, status: outcome.status, healthScore: outcome.healthScore });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "unknown error";
-        result.results.push({ scanId: scan.id, status: "FAILED", error: message });
-        await withPanicReset(() =>
-          prisma.scan.updateMany({
-            where: { id: scan.id, status: "RUNNING" },
-            data: { status: "FAILED", finishedAt: new Date(), progress: 100, currentStep: "Failed", error: message },
-          })
-        ).catch(() => undefined);
-        await prisma.scanJob.updateMany({ where: { jobId: scan.id }, data: { status: "failed" } }).catch(() => undefined);
-      }
+  for (const scan of queued) {
+    if (!(await claimScan(scan.id, scan.websiteId))) {
+      result.results.push({ scanId: scan.id, status: "SKIPPED", error: "Claimed by another worker" });
+      continue;
     }
-
-    if (result.processed > 0) {
-      await notifyBatchComplete();
+    result.claimed += 1;
+    await removeQueuedJob(scan.id);
+    try {
+      const outcome = await executeClaimedScan(scan.id, 1);
+      result.processed += 1;
+      result.results.push({ scanId: scan.id, status: outcome.status, healthScore: outcome.healthScore });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown error";
+      result.results.push({ scanId: scan.id, status: "FAILED", error: message });
+      await withPanicReset(() =>
+        prisma.scan.updateMany({
+          where: { id: scan.id, status: "RUNNING" },
+          data: { status: "FAILED", finishedAt: new Date(), progress: 100, currentStep: "Failed", error: message },
+        })
+      ).catch(() => undefined);
+      await prisma.scanJob.updateMany({ where: { jobId: scan.id }, data: { status: "failed" } }).catch(() => undefined);
     }
-
-    return result;
-  } finally {
-    running = false;
   }
+
+  if (result.processed > 0) {
+    await notifyBatchComplete();
+  }
+
+  return result;
 }

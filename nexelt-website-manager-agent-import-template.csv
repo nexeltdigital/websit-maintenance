@@ -1,0 +1,2 @@
+name,url,clientName,technology,hostingProvider,serverType,frequency,assignedDeveloperEmail,notes,tags
+Example Client Website,https://example.com,Example Client,WordPress,Cloudways,Apache / PHP 8.2,Weekly,developer@example.com,Imported from inventory,"woocommerce,priority"

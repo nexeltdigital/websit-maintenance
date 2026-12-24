@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { nextScanFromFrequency } from "@/lib/utils";
 import { getSettings } from "@/lib/settings";
 import { analyzeScan } from "@/lib/ai";
+import { getWhatsAppSettings } from "@/lib/whatsapp";
 import { notify, notifyScanResults } from "@/lib/notifications";
 import { compareWithPreviousScan, confidenceForFinding, updateWebsiteBaseline } from "./intelligence";
 import { UnsafeUrlError, validateOutboundUrl } from "./safe-url";
@@ -174,10 +175,16 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
     await checkDns(ctx);
 
     await setProgress(scanId, 12, "Fetching homepage", log);
-    const home = await safeFetch(ctx.startUrl, {
+    let home = await safeFetch(ctx.startUrl, {
       timeoutMs: env.scan.pageTimeoutMs,
       maxBytes: 3 * 1024 * 1024,
     });
+    const whatsappEnabled = settings.notificationsEnabled && (await getWhatsAppSettings()).enabled;
+    if (whatsappEnabled && (home.error || !home.status || home.status >= 400)) {
+      // Confirm with a second independent safe request before opening a WhatsApp incident.
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      home = await safeFetch(ctx.startUrl, { timeoutMs: env.scan.pageTimeoutMs, maxBytes: 3 * 1024 * 1024 });
+    }
     homepageTimeMs = home.error ? null : home.timeMs;
 
     await setProgress(scanId, 18, "Checking availability and response time", log);
@@ -468,7 +475,7 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
     const previous = await prisma.scan.findFirst({
       where: { websiteId: website.id, id: { not: scanId }, status: { in: ["COMPLETED", "PARTIAL"] } },
       orderBy: { createdAt: "desc" },
-      select: { performanceScore: true },
+      select: { performanceScore: true, summary: true },
     });
 
     const comparison = await compareWithPreviousScan({
@@ -479,7 +486,9 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
       currentHealthScore: healthScore,
     });
 
+    const previouslyDown = (previous?.summary as { confirmedDown?: boolean } | null)?.confirmedDown === true;
     const summary: Prisma.InputJsonValue = {
+      confirmedDown: whatsappEnabled && homepageFailed,
       counts,
       severityCounts,
       categories: Array.from(new Set(ctx.checks.map((c) => c.category))),
@@ -601,6 +610,8 @@ export async function runScan(scanId: string, jobAttempt = 1): Promise<RunScanOu
         counts: severityCounts,
         sslWarningDays: ctx.settings.sslWarningDays,
         siteDown: homepageFailed,
+        whatsappEnabled,
+        previouslyDown,
       });
     } catch (error) {
       log(`notification dispatch failed: ${error instanceof Error ? error.message : "unknown"}`);

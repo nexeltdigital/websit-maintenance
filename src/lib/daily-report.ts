@@ -345,18 +345,15 @@ export async function sendDailyReport(options?: { force?: boolean; since?: Date 
       fixedIssues: data.fixedIssues,
       needsReview: data.needsReview,
     },
-    dedupeHours: options?.force ? undefined : 20,
+    report: { key: "daily", titlePrefix: `Daily report ${data.dateLabel}:` },
+    dedupeHours: options?.force ? undefined : 26,
     channels,
   });
 
   const emailed = result.delivered.includes("email");
-  const reason = !result.created
-    ? result.errors.dedupe ?? result.errors.all ?? "notification was not created"
-    : emailed
-      ? undefined
-      : result.errors.email ?? "email channel not configured";
-
-  return { sent: result.created, emailed, reason, notification: result, data };
+  const reason = emailed ? undefined : result.errors.email ?? result.errors.dedupe ?? result.errors.all ??
+    result.errors.notify ?? "email channel not configured";
+  return { sent: emailed, emailed, reason, notification: result, data };
 }
 
 export async function sendDownWebsitesReport(options?: { force?: boolean }): Promise<{
@@ -429,20 +426,11 @@ export async function sendDownWebsitesReport(options?: { force?: boolean }): Pro
   </div>
 </body></html>`;
 
-  if (!options?.force) {
-    const since = new Date(Date.now() - 3 * 3600_000);
-    const existing = await prisma.notification.findFirst({
-      where: { title: { startsWith: "Down websites report:" }, createdAt: { gte: since } },
-      select: { id: true },
-    });
-    if (existing) {
-      return { sent: false, emailed: false, downCount: downSites.length, reason: "already sent recently" };
-    }
-  }
-
   const channels = Array.from(new Set([...(settings.notificationChannels ?? []), ...(env.notifications.emailTo || env.notifications.emailCc ? ["email"] : [])]));
   const result = await notify({
     type: "SITE_DOWN",
+    report: { key: "down", titlePrefix: "Down websites report:" },
+    dedupeHours: options?.force ? undefined : 3,
     severity: "CRITICAL",
     title,
     message: text,
@@ -453,9 +441,9 @@ export async function sendDownWebsitesReport(options?: { force?: boolean }): Pro
 
   const emailed = result.delivered.includes("email");
   return {
-    sent: result.created,
+    sent: emailed,
     emailed,
     downCount: downSites.length,
-    reason: !result.created ? result.errors.dedupe ?? result.errors.all : emailed ? undefined : result.errors.email,
+    reason: emailed ? undefined : result.errors.email ?? result.errors.dedupe ?? result.errors.all ?? result.errors.notify,
   };
 }

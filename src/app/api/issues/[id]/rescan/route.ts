@@ -1,3 +1,4 @@
+import { queueWebsite } from "@/lib/scans";
 import { prisma } from "@/lib/db";
 import { requireUser, HttpError } from "@/lib/auth";
 import { handleApiError, ok, readJson, clientIp } from "@/lib/api";
@@ -22,25 +23,16 @@ export async function POST(request: Request, { params }: Params) {
       throw new HttpError(403, "This website is not authorized for scanning.", "not_authorized");
     }
 
-    const active = await prisma.scan.findFirst({
-      where: { websiteId: issue.websiteId, status: { in: ["QUEUED", "RUNNING"] } },
-      select: { id: true },
-    });
-    if (active) {
+    const scan = await queueWebsite(issue.websiteId, { userId: user.id });
+    if (!scan) throw new HttpError(403, "Website unavailable for scanning.", "not_authorized");
+    if (!scan.created) {
       await prisma.issueEvent.create({
         data: { issueId: id, userId: user.id, type: "RESCAN", message: "Rescan requested; a scan was already queued." },
       });
-      return ok({ queued: false, scanId: active.id, reason: "A scan is already queued or running." });
+      return ok({ queued: false, scanId: scan.id, reason: "A scan is already queued or running." });
     }
 
-    const scan = await prisma.scan.create({
-      data: { websiteId: issue.websiteId, triggeredById: user.id, trigger: "MANUAL", status: "QUEUED", currentStep: "Queued" },
-    });
-    await prisma.scanJob.create({
-      data: { websiteId: issue.websiteId, jobId: scan.id, status: "queued", trigger: "MANUAL" },
-    });
     await enqueueScan({ scanId: scan.id, websiteId: issue.websiteId, trigger: "MANUAL" });
-    await prisma.website.update({ where: { id: issue.websiteId }, data: { lastScanStatus: "QUEUED" } });
     await prisma.issue.update({ where: { id }, data: { lastSeenAt: new Date() } });
     await prisma.issueEvent.create({
       data: { issueId: id, userId: user.id, type: "RESCAN", message: "Rescan queued from the issue view." },

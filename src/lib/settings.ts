@@ -38,13 +38,8 @@ export const defaultSettings: PlatformSettings = {
 };
 
 export async function getSettings(): Promise<PlatformSettings> {
-  try {
-    const row = await prisma.setting.findUnique({ where: { key: "platform" } });
-    if (!row) return defaultSettings;
-    return { ...defaultSettings, ...(row.value as Partial<PlatformSettings>) };
-  } catch {
-    return defaultSettings;
-  }
+  const row = await prisma.setting.findUnique({ where: { key: "platform" } });
+  return { ...defaultSettings, ...(row?.value as Partial<PlatformSettings>) };
 }
 
 export async function updateSettings(patch: Partial<PlatformSettings>): Promise<PlatformSettings> {

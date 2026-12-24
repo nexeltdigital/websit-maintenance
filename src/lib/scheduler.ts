@@ -5,7 +5,6 @@ type SchedulerState = {
   started: boolean;
   scanTimer?: NodeJS.Timeout;
   reportTimer?: NodeJS.Timeout;
-  lastReportDay?: string;
 };
 
 const globalForScheduler = globalThis as unknown as { __nexeltScheduler?: SchedulerState };
@@ -16,11 +15,33 @@ function minutesOfDay(value?: string | null): number | null {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-/**
- * Runs scheduled/manual scans inside the Next.js server process, so Hostinger
- * shared hosting does not need a separate worker or a per-minute cron entry.
- * Also sends the daily email report after the configured scan time.
- */
+// Called by both the app timer and authenticated cron, even when no sites are due.
+export async function runScheduledReports() {
+  const settings = await getSettings();
+  if (!settings.notificationsEnabled) return { daily: "disabled", down: "disabled", whatsapp: "disabled" };
+  const { sendDailyReport, sendDownWebsitesReport } = await import("./daily-report");
+  const now = zonedNow(settings.scanTimezone);
+  const due = settings.dailyDigest && now.hour * 60 + now.minute >= (minutesOfDay(settings.dailyDigestTime) ?? 540);
+  const [daily, down] = await Promise.allSettled([
+    due ? sendDailyReport() : Promise.resolve(null),
+    sendDownWebsitesReport(),
+  ]);
+  function status(result: PromiseSettledResult<{ emailed: boolean; reason?: string } | null>) {
+    if (result.status === "rejected") return "failed";
+    if (!result.value) return "not due";
+    if (result.value.emailed) return "accepted";
+    const reason = result.value.reason;
+    return reason === "already sent recently" || reason === "no down websites" || reason === "report already running"
+      ? reason : "failed";
+  }
+  const { scheduledWhatsApp } = await import("./whatsapp");
+  const whatsapp = await scheduledWhatsApp(daily.status === "fulfilled" ? daily.value?.data : null)
+    .catch(() => "failed");
+  const reports = { daily: status(daily), down: status(down), whatsapp };
+  if (Object.values(reports).includes("failed")) console.warn("[scheduler] report failure", reports);
+  return reports;
+}
+
 export function startInProcessScheduler(): void {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   if (process.env.NODE_ENV !== "production") return;
@@ -31,7 +52,7 @@ export function startInProcessScheduler(): void {
   const state: SchedulerState = { started: true };
   globalForScheduler.__nexeltScheduler = state;
 
-  const scanTickMs = Math.max(30_000, Number.parseInt(process.env.SCAN_TICK_MS ?? "60000", 10) || 60_000);
+  const scanTickMs = Math.max(30_000, Number.parseInt(process.env.SCAN_TICK_MS ?? "600000", 10) || 600_000);
   const batchSize = Math.max(1, Math.min(10, Number.parseInt(process.env.SCAN_TICK_BATCH ?? "3", 10) || 3));
 
   let scanBusy = false;
@@ -95,62 +116,14 @@ export function startInProcessScheduler(): void {
     if (reportBusy) return;
     reportBusy = true;
     try {
-      const settings = await getSettings();
-      if (!settings.dailyDigest) return;
-
-      const now = zonedNow(settings.scanTimezone);
-      const target = minutesOfDay(settings.dailyDigestTime) ?? 9 * 60;
-      const current = now.hour * 60 + now.minute;
-      // Send once per day at/after the configured time. If the server starts
-      // later in the day it still sends (notification de-duplication prevents
-      // a second email), instead of silently skipping the whole day.
-      if (current < target) return;
-
-      const dayKey = `${now.year}-${String(now.month).padStart(2, "0")}-${String(now.day).padStart(2, "0")}`;
-      if (state.lastReportDay === dayKey) return;
-
-      const { sendDailyReport } = await import("./daily-report");
-      const result = await sendDailyReport();
-      if (result.sent) {
-        state.lastReportDay = dayKey;
-        console.log(`[scheduler] daily report sent (email=${result.emailed})${result.reason ? `: ${result.reason}` : ""}`);
-      } else {
-        console.warn(`[scheduler] daily report skipped: ${result.reason ?? "unknown"}`);
-      }
-    } catch (error) {
-      console.error("[scheduler] daily report failed:", error instanceof Error ? error.message : error);
+      await runScheduledReports();
+    } catch {
+      console.error("[scheduler] report check failed");
     } finally {
       reportBusy = false;
     }
   };
-
-  state.reportTimer = setInterval(() => void reportTick(), 5 * 60_000);
+  state.reportTimer = setInterval(() => void reportTick(), 10 * 60_000);
   setTimeout(() => void reportTick(), 30_000);
-
-  // Down websites summary every 3 hours (email + in-app). Dedupe prevents repeats.
-  let downReportBusy = false;
-  const downReportTick = async () => {
-    if (downReportBusy) return;
-    downReportBusy = true;
-    try {
-      const { sendDownWebsitesReport } = await import("./daily-report");
-      const result = await sendDownWebsitesReport();
-      if (result.sent) {
-        console.log(`[scheduler] down websites report sent (down=${result.downCount}, email=${result.emailed})`);
-      } else if (result.reason && result.reason !== "already sent recently" && result.reason !== "no down websites") {
-        console.warn(`[scheduler] down websites report skipped: ${result.reason}`);
-      }
-    } catch (error) {
-      console.error("[scheduler] down websites report failed:", error instanceof Error ? error.message : error);
-    } finally {
-      downReportBusy = false;
-    }
-  };
-  const downReportTimer = setInterval(() => void downReportTick(), 3 * 60 * 60_000);
-  downReportTimer.unref?.();
-  setTimeout(() => void downReportTick(), 60_000);
-
-  console.log(
-    `[scheduler] in-process scans enabled (batch=${batchSize}, tick=${scanTickMs}ms); daily report checked every 5 minutes; down report every 3 hours`
-  );
+  console.log(`[scheduler] in-process scans enabled (batch=${batchSize}, tick=${scanTickMs}ms)`);
 }
