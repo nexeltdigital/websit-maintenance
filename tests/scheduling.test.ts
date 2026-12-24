@@ -171,6 +171,15 @@ test("isolated MariaDB, local SMTP and mocked Meta", { skip: !database }, async 
     assert.equal(calls.filter(n => n === "website_recovery").length, 1);
     assert.equal(calls.filter(n => n === "website_ssl").length, 1);
     failMeta = true;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    await db.whatsAppDelivery.deleteMany({ where: { eventKey: `daily:${today}` } });
+    await wa.enqueueWhatsApp(config, "daily", today, [today, "1", "1", "0", "0"]);
+    assert.equal(await wa.scheduledWhatsApp(), "failed");
+    failMeta = false;
+    await db.whatsAppDelivery.updateMany({ where: { eventKey: `daily:${today}` }, data: { nextAttempt: new Date(0) } });
+    assert.equal(await wa.scheduledWhatsApp(), "checked");
+    await db.whatsAppDelivery.deleteMany({ where: { eventKey: `daily:${today}` } });
+    failMeta = true;
     await wa.enqueueWhatsApp(config, "test", "retry", []);
     await wa.flushWhatsApp(config);
     const row = await db.whatsAppDelivery.findFirstOrThrow({ where: { kind: "test" } });

@@ -126,7 +126,11 @@ export async function scheduledWhatsApp(report?: DailyReportData | null) {
   } finally {
     await flushWhatsApp(settings);
   }
-  return configured() ? "checked" : "failed";
+  if (!configured()) return "failed";
+  const unresolved = await prisma.whatsAppDelivery.count({
+    where: { eventKey: `daily:${date}`, status: { in: ["pending", "retry", "sending", "failed"] } },
+  });
+  return unresolved ? "failed" : "checked";
 }
 
 export async function scanWhatsApp(input: {

@@ -38,8 +38,9 @@ the already-created report. Historical process exit times and inbox receipt rema
    reflects completed and outstanding work at that time. The three-hour downtime and
    six-hour batch completion cooldowns still apply.
 5. Check **View Output** for HTTP 200, counts and report status after the next run.
-   Failed daily email handoff returns HTTP 503 and is retried on the next scheduled
-   check. Verify scheduled history, the in-app summary and inbox receipt. Avoid forced sends.
+   Failed daily email handoff, missing WhatsApp credentials or a failed daily WhatsApp
+   summary returns HTTP 503 and is retried on the next scheduled check. Verify scheduled
+   history, the in-app summary and inbox receipt. Avoid forced sends.
 
 The script uses Node 22 to read `hbuilds/config/.env` and POST to the protected route.
 It processes batches for up to eight minutes plus the last request in flight. A new cron
@@ -89,7 +90,12 @@ logs. Accepted requests become sent, delivered, read or failed through
 3. For real team numbers, switch the App to **Live** and complete **Business Verification** plus a payment method in Business Manager. In Development mode, only up to five test numbers added in the App Dashboard can receive messages.
 4. **Business Settings → System users**: create an Admin system user, generate a permanent token with `whatsapp_business_messaging` (plus `whatsapp_business_management` if managing assets), and assign the WhatsApp Business Account and phone number to that user. This is `WHATSAPP_ACCESS_TOKEN`. A temporary token from API Setup is fine only for a short-lived test.
 5. Get `WHATSAPP_PHONE_NUMBER_ID` from API Setup / WhatsApp Manager, and `WHATSAPP_APP_SECRET` from **App Settings → Basic**. Choose your own random `WHATSAPP_VERIFY_TOKEN`.
-6. Put all five values in `/home/u761683328/domains/kindly-lightsalmon-marten-08.hostingersite.com/hbuilds/config/.env` (the same file the cron script reads). Never paste tokens or secrets into chat, tickets or source control.
+6. Put the values in Hostinger's app environment (`hbuilds/config/.env` / Environment Variables)
+   so the running Next.js app can read them; the cron script itself only needs `CRON_SECRET`
+   and `APP_URL` from `hbuilds/config/.env`. Sending requires `WHATSAPP_PHONE_NUMBER_ID`,
+   `WHATSAPP_GRAPH_VERSION` (already `v27.0` in `.env.example`) and `WHATSAPP_ACCESS_TOKEN`;
+   `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` enable signed delivery receipts.
+   Never paste tokens or secrets into chat, tickets or source control.
 7. **App Dashboard → WhatsApp → Configuration**: Callback URL
    `https://kindly-lightsalmon-marten-08.hostingersite.com/api/public/whatsapp`,
    Verify token = your `WHATSAPP_VERIFY_TOKEN`, subscribe to the `messages` webhook field, and ensure the WhatsApp Business Account is subscribed to the app.
