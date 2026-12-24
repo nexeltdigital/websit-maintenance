@@ -71,7 +71,7 @@ Keep WhatsApp disabled until production sends are approved. Configure secrets on
 the server. See [Meta's template API](https://www.postman.com/meta/whatsapp-business-platform/request/o65u5m5/send-message-template-text).
 
 * `WHATSAPP_PHONE_NUMBER_ID` is the numeric sender ID in Meta API Setup.
-* `WHATSAPP_GRAPH_VERSION` is a supported Graph version including the v prefix, e.g. `v23.0`.
+* `WHATSAPP_GRAPH_VERSION` is a supported Graph version including the v prefix, e.g. `v27.0` (latest as of December 2026).
 * `WHATSAPP_ACCESS_TOKEN` is a system user token with `whatsapp_business_messaging` for that number.
 * `WHATSAPP_APP_SECRET` validates Meta's signed callbacks.
 * `WHATSAPP_VERIFY_TOKEN` is a separate random value shared with Meta for webhook verification.
@@ -82,9 +82,22 @@ WhatsApp Business Account to the `messages` field. Redact query strings in proxy
 logs. Accepted requests become sent, delivered, read or failed through
 [status callbacks](https://www.postman.com/meta/whatsapp-business-platform/request/rgtfq23/message-status-update-notifications).
 
-Submit body-only templates with positional text variables for Meta approval. Enter the
-approved names and language in **Settings → Notifications → WhatsApp Cloud API**.
-Names are editable. Use the following parameter order.
+### Meta console setup checklist
+
+1. **Meta Business Manager** → create/use a Business Account, then **developers.facebook.com → Create App → Connect with customers through WhatsApp**.
+2. **App Dashboard → WhatsApp → API Setup**: choose the Business Account, connect and verify a dedicated business sender phone number, and finish display-name approval.
+3. For real team numbers, switch the App to **Live** and complete **Business Verification** plus a payment method in Business Manager. In Development mode, only up to five test numbers added in the App Dashboard can receive messages.
+4. **Business Settings → System users**: create an Admin system user, generate a permanent token with `whatsapp_business_messaging` (plus `whatsapp_business_management` if managing assets), and assign the WhatsApp Business Account and phone number to that user. This is `WHATSAPP_ACCESS_TOKEN`. A temporary token from API Setup is fine only for a short-lived test.
+5. Get `WHATSAPP_PHONE_NUMBER_ID` from API Setup / WhatsApp Manager, and `WHATSAPP_APP_SECRET` from **App Settings → Basic**. Choose your own random `WHATSAPP_VERIFY_TOKEN`.
+6. Put all five values in `/home/u761683328/domains/kindly-lightsalmon-marten-08.hostingersite.com/hbuilds/config/.env` (the same file the cron script reads). Never paste tokens or secrets into chat, tickets or source control.
+7. **App Dashboard → WhatsApp → Configuration**: Callback URL
+   `https://kindly-lightsalmon-marten-08.hostingersite.com/api/public/whatsapp`,
+   Verify token = your `WHATSAPP_VERIFY_TOKEN`, subscribe to the `messages` webhook field, and ensure the WhatsApp Business Account is subscribed to the app.
+8. Submit the five body-only templates below for approval in **WhatsApp Manager → Message Templates** (Utility category, English (US) `en_US`, positional `{{1}}…` text variables, no header/footer/buttons, valid sample values for every variable).
+9. After deploy and migration, open **Settings → Notifications**: keep outbound notifications on, enter opted-in international recipient numbers, confirm template names and language, **Save WhatsApp**, click **Send Test WhatsApp**, check **Recent deliveries** for `delivered`, and only then tick **Enable WhatsApp**.
+
+Enter the approved template names and language in **Settings → Notifications → WhatsApp
+Cloud API**. Names are editable; use the following default names and parameter order.
 
 | Default name | Example body |
 | --- | --- |
