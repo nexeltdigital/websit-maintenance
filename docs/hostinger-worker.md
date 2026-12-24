@@ -92,6 +92,23 @@ The existing 10-minute cron checks `WHATSAPP_REPORT_TIME` in `WHATSAPP_TIMEZONE`
 `WhatsAppDelivery` rows keyed by `daily:<date>` prevent duplicate sends across restarts.
 Only the daily campaign is sent in Nexelt mode; incident templates remain Meta-only.
 
+### Required database table (migration)
+
+`Settings > Notifications` reads and writes `WhatsAppDelivery` rows. If the deployed MariaDB
+is missing that table, `/api/settings/whatsapp` previously returned a generic
+"Internal server error" and the WhatsApp section could not render. Apply the additive
+migration before enabling WhatsApp:
+
+```bash
+npx prisma migrate deploy
+# or, from the app directory with DATABASE_URL set:
+mysql "$DATABASE_URL" < prisma/migrations/20261224120000_whatsapp_delivery/migration.sql
+```
+
+The settings page now reports the missing table explicitly instead of a generic 500.
+A fresh deployment must run `prisma generate` (included in `npm run build`) so the
+Prisma client includes the `WhatsAppDelivery` model.
+
 ### Meta Cloud API
 
 Keep WhatsApp disabled until production sends are approved. Configure secrets only on

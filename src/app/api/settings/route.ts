@@ -6,6 +6,7 @@ import { getSettings, updateSettings, defaultSettings } from "@/lib/settings";
 import { env } from "@/lib/env";
 import { getAiConfigSummary } from "@/lib/ai";
 import { audit } from "@/lib/audit";
+import { configured, provider } from "@/lib/whatsapp";
 
 export async function GET() {
   try {
@@ -33,6 +34,13 @@ export async function GET() {
           emailConfigured: Boolean((env.notifications.smtp.host || sendmail) && (env.notifications.emailTo || env.notifications.emailCc)),
           slackConfigured: Boolean(env.notifications.slackWebhookUrl),
           webhookConfigured: Boolean(env.notifications.webhookUrl),
+        },
+        whatsapp: {
+          provider: provider(),
+          configured: configured(),
+          dailyTemplate: env.whatsapp.dailyTemplate,
+          reportTime: env.whatsapp.reportTime,
+          timezone: env.whatsapp.timezone,
         },
       },
     });

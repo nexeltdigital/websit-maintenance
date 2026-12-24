@@ -68,6 +68,7 @@ type Runtime = {
   redisConfigured: boolean;
   ai: { configured: boolean; provider: string; model: string; source: string; hasKey: boolean };
   notifications: { channels: string[]; emailConfigured: boolean; slackConfigured: boolean; webhookConfigured: boolean };
+  whatsapp: { provider: string; configured: boolean; dailyTemplate: string; reportTime: string; timezone: string };
 };
 
 type SettingsResponse = { settings: PlatformSettings; defaults: PlatformSettings; runtime: Runtime };
@@ -426,6 +427,11 @@ export default function SettingsPage() {
                   ["Email configured", runtime?.notifications.emailConfigured ? "Yes" : "No"],
                   ["Slack configured", runtime?.notifications.slackConfigured ? "Yes" : "No"],
                   ["Webhook configured", runtime?.notifications.webhookConfigured ? "Yes" : "No"],
+                  ["WhatsApp provider", runtime?.whatsapp.provider ?? "—"],
+                  ["WhatsApp configured", runtime?.whatsapp.configured ? "Yes" : "No"],
+                  ...(runtime?.whatsapp.provider === "nexelt" ? [[
+                    "WhatsApp daily report", `${runtime.whatsapp.reportTime} ${runtime.whatsapp.timezone} · ${runtime.whatsapp.dailyTemplate}`,
+                  ]] : []),
                 ].map(([label, value]) => (
                   <div key={label} className="flex items-start justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 last:pb-0 dark:border-slate-800">
                     <span className="text-slate-400">{label}</span>

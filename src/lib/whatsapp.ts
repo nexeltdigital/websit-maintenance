@@ -35,9 +35,83 @@ export function provider(): "meta" | "nexelt" {
   return env.whatsapp.provider === "nexelt" ? "nexelt" : "meta";
 }
 
+/** Older settings stored digits-only numbers; normalise them to +E.164 on read. */
+export function normalizeStoredSettings(value: unknown): WhatsAppSettings {
+  const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const normalized = Array.isArray(raw.recipients)
+    ? { ...raw, recipients: raw.recipients.map(n => typeof n === "string" && /^\d+$/.test(n.trim()) ? "+" + n.trim() : n) }
+    : raw;
+  return whatsappSchema.parse(normalized);
+}
+
 export async function getWhatsAppSettings() {
   const row = await prisma.setting.findUnique({ where: { key: "whatsapp" } });
-  return row ? whatsappSchema.parse(row.value) : whatsappDefaults;
+  return row ? normalizeStoredSettings(row.value) : whatsappDefaults;
+}
+
+/** True only when the Prisma client and the deployed MariaDB table are in sync. */
+export function isMissingDeliverySchema(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === "P2021" || code === "P2022") return true;
+  const message = error instanceof Error ? error.message : "";
+  if (/WhatsAppDelivery|whatsAppDelivery/i.test(message) &&
+    /(does not exist|Cannot read properties of undefined|is not a function|Unknown table|Table .* not found|no such table)/i.test(message)) {
+    return true;
+  }
+  // Stale Prisma client (generated before WhatsAppDelivery model) throws a
+  // TypeError when the model delegate is missing. The probe in
+  // whatsAppSchemaReady() only calls the delivery delegate, so this is safe.
+  if (error instanceof TypeError &&
+    /(Cannot read properties of undefined|is not a function|undefined)/i.test(message) &&
+    /(findFirst|findMany|findUnique|createMany|updateMany|count)/.test(message)) {
+    return true;
+  }
+  return false;
+}
+
+export const WHATSAPP_SCHEMA_MESSAGE =
+  "WhatsApp delivery table is missing in the database. Apply prisma/migrations/20261224120000_whatsapp_delivery/migration.sql (npx prisma migrate deploy) and redeploy.";
+
+export async function whatsAppSchemaReady(): Promise<{ ready: boolean; message: string | null }> {
+  try {
+    await prisma.whatsAppDelivery.findFirst({ select: { id: true }, take: 1 });
+    return { ready: true, message: null };
+  } catch (error) {
+    if (isMissingDeliverySchema(error)) return { ready: false, message: WHATSAPP_SCHEMA_MESSAGE };
+    throw error;
+  }
+}
+
+export type WhatsAppOverview = {
+  settings: WhatsAppSettings;
+  provider: "meta" | "nexelt";
+  configured: boolean;
+  webhook: boolean;
+  schemaReady: boolean;
+  schemaMessage: string | null;
+  logs: Array<{ id: string; kind: string; recipient: string; status: string; attempts: number; errorCode: string | null; updatedAt: string }>;
+};
+
+/** Never throws a generic 500 for a missing delivery table; reports the exact remediation. */
+export async function getWhatsAppOverview(): Promise<WhatsAppOverview> {
+  const settings = await getWhatsAppSettings();
+  const base = {
+    settings,
+    provider: provider(),
+    configured: configured(),
+    webhook: provider() === "meta" && webhookConfigured(),
+  };
+  const check = await whatsAppSchemaReady();
+  if (!check.ready) return { ...base, schemaReady: false, schemaMessage: check.message, logs: [] };
+  const rows = await prisma.whatsAppDelivery.findMany({
+    select: { id: true, kind: true, recipient: true, status: true, attempts: true, errorCode: true, updatedAt: true },
+    orderBy: { updatedAt: "desc" }, take: 20,
+  });
+  return {
+    ...base, schemaReady: true, schemaMessage: null,
+    logs: rows.map(row => ({ ...row, recipient: maskRecipient(row.recipient), updatedAt: row.updatedAt.toISOString() })),
+  };
 }
 
 export function configured(): boolean {
