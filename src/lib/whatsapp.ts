@@ -1,15 +1,25 @@
+import { randomUUID } from "node:crypto";
 import type { WhatsAppDelivery } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "./db";
+import { env } from "./env";
+import {
+  dailyTemplateParams,
+  loadNexeltDailyCounts,
+  localMinutes,
+  maskRecipient,
+  nexeltConfigured,
+  sendNexeltTemplate,
+} from "./nexelt";
 import { getSettings } from "./settings";
 import { zonedNow } from "./utils";
 import type { DailyReportData } from "./daily-report";
 
 const template = z.string().trim().regex(/^[a-z0-9_]{1,128}$/);
+const e164 = z.string().trim().regex(/^\+?[1-9]\d{7,14}$/).transform(n => "+" + n.replace(/^\+/, ""));
 export const whatsappSchema = z.object({
   enabled: z.boolean(),
-  recipients: z.array(z.string().trim().regex(/^\+?[1-9]\d{7,14}$/).transform(n => n.replace(/^\+/, "")))
-    .max(20).transform(numbers => [...new Set(numbers)]),
+  recipients: z.array(e164).max(20).transform(numbers => [...new Set(numbers)]),
   language: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),
   templates: z.object({ daily: template, down: template, recovery: template, ssl: template, test: template }),
 }).strict().refine(s => !s.enabled || s.recipients.length > 0, "Add a recipient before enabling WhatsApp");
@@ -21,15 +31,29 @@ export const whatsappDefaults: WhatsAppSettings = {
   templates: { daily: "website_daily", down: "website_down", recovery: "website_recovery", ssl: "website_ssl", test: "website_test" },
 };
 
+export function provider(): "meta" | "nexelt" {
+  return env.whatsapp.provider === "nexelt" ? "nexelt" : "meta";
+}
+
 export async function getWhatsAppSettings() {
   const row = await prisma.setting.findUnique({ where: { key: "whatsapp" } });
   return row ? whatsappSchema.parse(row.value) : whatsappDefaults;
 }
 
-export function configured() {
-  return Boolean(process.env.WHATSAPP_ACCESS_TOKEN?.trim() &&
-    /^\d+$/.test(process.env.WHATSAPP_PHONE_NUMBER_ID ?? "") &&
-    /^v\d+\.\d+$/.test(process.env.WHATSAPP_GRAPH_VERSION ?? ""));
+export function configured(): boolean {
+  if (provider() === "nexelt") return nexeltConfigured();
+  const meta = env.whatsapp.meta;
+  return Boolean(meta.accessToken && /^\d+$/.test(meta.phoneNumberId) && /^v\d+\.\d+$/.test(meta.graphVersion));
+}
+
+export function webhookConfigured(): boolean {
+  const meta = env.whatsapp.meta;
+  return Boolean(meta.appSecret && meta.verifyToken);
+}
+
+export function reportMinutes(): number {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(env.whatsapp.reportTime);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : 540;
 }
 
 function ist() {
@@ -37,33 +61,48 @@ function ist() {
   return { hour: now.hour, date: [now.year, now.month, now.day].map(n => String(n).padStart(2, "0")).join("-") };
 }
 
-export async function enqueueWhatsApp(settings: WhatsAppSettings, kind: Kind, key: string, params: string[]) {
-  if (!settings.enabled) return;
+export async function enqueueWhatsApp(
+  settings: WhatsAppSettings,
+  kind: Kind,
+  key: string,
+  params: string[],
+  recipients: string[] = settings.recipients
+) {
+  if (!settings.enabled || recipients.length === 0) return;
   const eventKey = `${kind}:${key}`;
   const parameters = params.map(s => s.replace(/\s+/g, " ").trim().slice(0, 300));
   await prisma.whatsAppDelivery.createMany({
-    data: settings.recipients.map(recipient => ({ eventKey, recipient, kind, parameters })),
+    data: recipients.map(recipient => ({ eventKey, recipient, kind, parameters })),
     skipDuplicates: true,
   });
   return eventKey;
 }
 
+type DeliveryResult = {
+  status: "accepted" | "retry" | "failed";
+  errorCode: string | null;
+  nextAttempt: Date | null;
+  messageId?: string | null;
+};
+
 const maxAttempts = 4;
-function failure(attempts: number, errorCode: string) {
+function failure(attempts: number, errorCode: string): DeliveryResult {
   const retry = attempts < maxAttempts;
   return {
     status: retry ? "retry" : "failed",
     nextAttempt: retry ? new Date(Date.now() + 600_000 * 2 ** (attempts - 1)) : null,
     errorCode,
+    messageId: null,
   };
 }
 
-async function send(row: WhatsAppDelivery, settings: WhatsAppSettings) {
-  const response = await fetch(`https://graph.facebook.com/${process.env.WHATSAPP_GRAPH_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+async function sendMetaTemplate(row: WhatsAppDelivery, settings: WhatsAppSettings): Promise<DeliveryResult> {
+  const meta = env.whatsapp.meta;
+  const response = await fetch(`https://graph.facebook.com/${meta.graphVersion}/${meta.phoneNumberId}/messages`, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
-    headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN!.trim()}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${meta.accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      messaging_product: "whatsapp", to: row.recipient, type: "template",
+      messaging_product: "whatsapp", to: row.recipient.replace(/^\+/, ""), type: "template",
       template: {
         name: settings.templates[row.kind as Kind], language: { code: settings.language },
         components: (row.parameters as string[]).length ? [{
@@ -79,6 +118,22 @@ async function send(row: WhatsAppDelivery, settings: WhatsAppSettings) {
   }
   const code = body?.error?.code;
   return failure(row.attempts + 1, Number.isInteger(code) ? `META_${code}` : `HTTP_${response.status}`);
+}
+
+async function send(row: WhatsAppDelivery, settings: WhatsAppSettings): Promise<DeliveryResult> {
+  if (provider() === "nexelt") {
+    const params = Array.isArray(row.parameters) ? row.parameters.map(String) : [];
+    if (params.length !== 4) return failure(row.attempts + 1, "NEXELT_PARAMS");
+    const result = await sendNexeltTemplate({
+      destination: row.recipient,
+      campaignName: env.whatsapp.dailyTemplate,
+      templateParams: params,
+    });
+    return result.status === "accepted"
+      ? { status: "accepted", messageId: null, errorCode: null, nextAttempt: null }
+      : failure(row.attempts + 1, result.errorCode);
+  }
+  return sendMetaTemplate(row, settings);
 }
 
 // A compare-and-set claim prevents two cron calls from sending the same row.
@@ -103,11 +158,15 @@ export async function flushWhatsApp(settings: WhatsAppSettings, eventKey?: strin
     if (!claimed.count) continue;
     const data = configured()
       ? await send(row, settings).catch(() => failure(row.attempts + 1, "NETWORK"))
-      : failure(row.attempts + 1, "CONFIG");
+      : failure(row.attempts + 1, provider() === "nexelt" ? "NEXELT_CONFIG" : "CONFIG");
     await prisma.whatsAppDelivery.updateMany({
       where: { id: row.id, status: "sending", attempts: row.attempts + 1 }, data,
     });
     if (data.status === "accepted") accepted++;
+    else console.warn("[whatsapp] delivery attempt failed", {
+      provider: provider(), kind: row.kind, eventKey: row.eventKey,
+      recipient: maskRecipient(row.recipient), code: data.errorCode,
+    });
   }
   return accepted;
 }
@@ -115,13 +174,19 @@ export async function flushWhatsApp(settings: WhatsAppSettings, eventKey?: strin
 export async function scheduledWhatsApp(report?: DailyReportData | null) {
   const settings = await getWhatsAppSettings();
   if (!settings.enabled) return "disabled";
-  const { hour, date } = ist();
+  const timeZone = env.whatsapp.timezone;
+  const { date, minutes } = localMinutes(timeZone);
   try {
-    if (hour >= 9 && !(await prisma.whatsAppDelivery.findFirst({ where: { eventKey: "daily:" + date } }))) {
-      const data = report ?? await (await import("./daily-report")).buildDailyReportData(undefined, "Asia/Kolkata");
-      await enqueueWhatsApp(settings, "daily", date, [
-        date, String(data.totalWebsites), String(data.scansCompleted), String(data.byStatus.DOWN ?? 0), String(data.openIssues.total),
-      ]);
+    if (minutes >= reportMinutes() && !(await prisma.whatsAppDelivery.findFirst({ where: { eventKey: "daily:" + date } }))) {
+      if (provider() === "nexelt") {
+        const counts = await loadNexeltDailyCounts();
+        await enqueueWhatsApp(settings, "daily", date, dailyTemplateParams(counts));
+      } else {
+        const data = report ?? await (await import("./daily-report")).buildDailyReportData(undefined, timeZone);
+        await enqueueWhatsApp(settings, "daily", date, [
+          date, String(data.totalWebsites), String(data.scansCompleted), String(data.byStatus.DOWN ?? 0), String(data.openIssues.total),
+        ]);
+      }
     }
   } finally {
     await flushWhatsApp(settings);
@@ -133,10 +198,25 @@ export async function scheduledWhatsApp(report?: DailyReportData | null) {
   return unresolved ? "failed" : "checked";
 }
 
+/** Explicit, single-recipient test. Uses the same real daily counts in Nexelt mode. */
+export async function sendTestWhatsApp(settings: WhatsAppSettings, recipient: string) {
+  if (!settings.enabled || !settings.recipients.includes(recipient)) return 0;
+  const eventKey = await (provider() === "nexelt"
+    ? (async () => {
+        const counts = await loadNexeltDailyCounts();
+        return enqueueWhatsApp(settings, "daily", "test:" + randomUUID(), dailyTemplateParams(counts), [recipient]);
+      })()
+    : Promise.resolve(enqueueWhatsApp(settings, "test", randomUUID(), [], [recipient])));
+  if (!eventKey) return 0;
+  return flushWhatsApp(settings, eventKey);
+}
+
 export async function scanWhatsApp(input: {
   website: { id: string; name: string; url: string; sslExpiresAt: Date | null };
   scanId: string; confirmedDown: boolean; previouslyDown: boolean; sslWarningDays: number;
 }) {
+  // Only the website_daily campaign is configured for Nexelt; incident templates stay Meta-only.
+  if (provider() === "nexelt") return;
   const settings = await getWhatsAppSettings();
   if (!settings.enabled) return;
   const { website: site, scanId, confirmedDown, previouslyDown } = input;

@@ -56,6 +56,7 @@ APP_URL=https://kindly-lightsalmon-marten-08.hostingersite.com
 IN_PROCESS_SCANS=false
 WORKER_ONCE_MAX=2
 WORKER_ONCE_STALE_MINUTES=20
+WHATSAPP_PROVIDER=meta
 ```
 
 Keep `CRON_SECRET` nonempty and identical for the app and cron. Preserve `DATABASE_URL`,
@@ -66,7 +67,32 @@ If that executable is unavailable or mail is rejected, set the existing provider
 `SMTP_HOST`, `SMTP_PORT` (465 TLS or 587 STARTTLS), `SMTP_USER`, `SMTP_PASSWORD`
 and authorized sender. Acceptance alone cannot establish inbox delivery.
 
-## WhatsApp Cloud API
+## WhatsApp delivery (Nexelt or Meta)
+
+### Nexelt campaign provider
+
+Set `WHATSAPP_PROVIDER=nexelt` and configure these server variables:
+
+```dotenv
+WHATSAPP_PROVIDER=nexelt
+NEXELT_API_URL=https://backend.api-wa.co/campaign/nexelt-digital/api/v2
+NEXELT_API_KEY=
+NEXELT_USER_NAME=WebsiteChecker
+WHATSAPP_DAILY_TEMPLATE=website_daily
+WHATSAPP_REPORT_TIME=09:00
+WHATSAPP_TIMEZONE=Asia/Kolkata
+```
+
+One POST per recipient goes to `NEXELT_API_URL` with `apiKey`, `campaignName` (`website_daily`),
+`destination` (E.164 with `+`), `userName` and exactly four `templateParams` strings in order:
+date (YYYY-MM-DD in `WHATSAPP_TIMEZONE`), total websites, websites UP, websites DOWN.
+Counts come from the latest `Website` rows (`authorized: true`); sites with `UNKNOWN` status
+or a stale last scan are counted as neither UP nor DOWN, so `total = up + down + unknown`.
+The existing 10-minute cron checks `WHATSAPP_REPORT_TIME` in `WHATSAPP_TIMEZONE` and
+`WhatsAppDelivery` rows keyed by `daily:<date>` prevent duplicate sends across restarts.
+Only the daily campaign is sent in Nexelt mode; incident templates remain Meta-only.
+
+### Meta Cloud API
 
 Keep WhatsApp disabled until production sends are approved. Configure secrets only on
 the server. See [Meta's template API](https://www.postman.com/meta/whatsapp-business-platform/request/o65u5m5/send-message-template-text).

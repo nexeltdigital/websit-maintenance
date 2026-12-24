@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { requireUser } from "@/lib/auth";
 import { fail, handleApiError, ok, readJson } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
-import { configured, enqueueWhatsApp, flushWhatsApp, getWhatsAppSettings, whatsappSchema } from "@/lib/whatsapp";
+import { maskRecipient } from "@/lib/nexelt";
+import { configured, getWhatsAppSettings, provider, sendTestWhatsApp, webhookConfigured, whatsappSchema } from "@/lib/whatsapp";
 
 export async function GET() {
   try {
@@ -15,9 +15,9 @@ export async function GET() {
       orderBy: { updatedAt: "desc" }, take: 20,
     });
     return ok({
-      settings, configured: configured(),
-      webhook: Boolean(process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_VERIFY_TOKEN),
-      logs: rows.map(row => ({ ...row, recipient: "****" + row.recipient.slice(-4) })),
+      settings, provider: provider(), configured: configured(),
+      webhook: provider() === "meta" && webhookConfigured(),
+      logs: rows.map(row => ({ ...row, recipient: maskRecipient(row.recipient) })),
     });
   } catch (error) { return handleApiError(error); }
 }
@@ -47,15 +47,19 @@ export async function PATCH(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireUser("ADMIN");
-    const body = await readJson<{ confirm?: boolean }>(request);
+    const body = await readJson<{ confirm?: boolean; recipient?: string }>(request);
     if (body?.confirm !== true) return fail("Confirm the test first.");
+    const recipient = (body.recipient ?? "").trim();
+    if (!/^\+?[1-9]\d{7,14}$/.test(recipient)) return fail("Enter a valid international phone number.");
+    const normalized = "+" + recipient.replace(/^\+/, "");
     const settings = await getWhatsAppSettings();
+    if (!settings.recipients.includes(normalized)) return fail("Choose one of the saved recipients.");
     if (!settings.enabled || !configured() || !(await getSettings()).notificationsEnabled) {
       return fail("Enable outbound notifications and configure WhatsApp first.");
     }
-    const event = await enqueueWhatsApp(settings, "test", randomUUID(), []);
-    const accepted = await flushWhatsApp(settings, event);
-    await audit({ userId: user.id, action: "whatsapp.test", entity: "Setting", entityId: "whatsapp", meta: { accepted } });
-    return ok({ accepted, total: settings.recipients.length });
+    const accepted = await sendTestWhatsApp(settings, normalized);
+    await audit({ userId: user.id, action: "whatsapp.test", entity: "Setting", entityId: "whatsapp",
+      meta: { provider: provider(), accepted, recipient: maskRecipient(normalized) } });
+    return ok({ accepted, total: 1, recipient: maskRecipient(normalized) });
   } catch (error) { return handleApiError(error); }
 }

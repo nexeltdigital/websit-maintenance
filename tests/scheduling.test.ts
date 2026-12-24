@@ -8,7 +8,7 @@ test("WhatsApp recipient normalization, defaults and credential isolation", asyn
   const { whatsappSchema, whatsappDefaults } = await import("../src/lib/whatsapp");
   assert.equal(whatsappDefaults.enabled, false);
   const valid = { ...whatsappDefaults, enabled: true, recipients: ["+919876543210", "919876543210"] };
-  assert.deepEqual(whatsappSchema.parse(valid).recipients, ["919876543210"]);
+  assert.deepEqual(whatsappSchema.parse(valid).recipients, ["+919876543210"]);
   for (const patch of [{ recipients: [] }, { recipients: ["123"] }, { accessToken: "invalid" }, { templates: {} }]) {
     assert.equal(whatsappSchema.safeParse({ ...valid, ...patch }).success, false);
   }

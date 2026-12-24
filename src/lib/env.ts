@@ -115,6 +115,25 @@ export const env = {
   },
 
   cronSecret: process.env.CRON_SECRET?.trim() || "",
+
+  whatsapp: {
+    provider: (process.env.WHATSAPP_PROVIDER ?? "meta").trim().toLowerCase() === "nexelt" ? "nexelt" : "meta",
+    meta: {
+      phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || "",
+      graphVersion: process.env.WHATSAPP_GRAPH_VERSION?.trim() || "",
+      accessToken: process.env.WHATSAPP_ACCESS_TOKEN?.trim() || "",
+      appSecret: process.env.WHATSAPP_APP_SECRET?.trim() || "",
+      verifyToken: process.env.WHATSAPP_VERIFY_TOKEN?.trim() || "",
+    },
+    nexelt: {
+      apiUrl: process.env.NEXELT_API_URL?.trim() || "https://backend.api-wa.co/campaign/nexelt-digital/api/v2",
+      apiKey: process.env.NEXELT_API_KEY?.trim() || "",
+      userName: process.env.NEXELT_USER_NAME?.trim() || "WebsiteChecker",
+    },
+    dailyTemplate: process.env.WHATSAPP_DAILY_TEMPLATE?.trim() || "website_daily",
+    reportTime: process.env.WHATSAPP_REPORT_TIME?.trim() || "09:00",
+    timezone: process.env.WHATSAPP_TIMEZONE?.trim() || "Asia/Kolkata",
+  },
 };
 
 export type AppEnv = typeof env;
