@@ -106,3 +106,24 @@ test("Nexelt payload, timeout, failure codes and provider config isolation", asy
   assert.deepEqual(invalid.data?.recipients, ["+919876543210"]);
   env.whatsapp.provider = "meta";
 });
+
+test("130 monitored websites: missing/unknown scan is counted as UNKNOWN, never as UP", async () => {
+  const { buildNexeltDailyCounts, dailyTemplateParams } = await import("../src/lib/nexelt");
+  const now = new Date("2026-12-25T03:30:00Z"); // 09:00 IST
+  const sites = [];
+  for (let i = 0; i < 129; i++) {
+    sites.push({ status: "HEALTHY", frequency: "DAILY", lastScanAt: new Date(now.getTime() - 2 * 3_600_000) });
+  }
+  // The 130th monitored site exists but has no completed scan evidence.
+  sites.push({ status: "UNKNOWN", frequency: "DAILY", lastScanAt: null });
+
+  const counts = buildNexeltDailyCounts(sites, "Asia/Kolkata", now);
+  assert.equal(counts.date, "2026-12-25");
+  assert.equal(counts.total, 130);
+  assert.equal(counts.up, 129);
+  assert.equal(counts.down, 0);
+  assert.equal(counts.unknown, 1);
+  assert.equal(counts.up + counts.down + counts.unknown, counts.total);
+  assert.deepEqual(dailyTemplateParams(counts), ["2026-12-25", "130", "129", "0"]);
+  assert.equal(dailyTemplateParams(counts).length, 4);
+});

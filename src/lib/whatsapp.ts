@@ -254,6 +254,11 @@ export async function scheduledWhatsApp(report?: DailyReportData | null) {
     if (minutes >= reportMinutes() && !(await prisma.whatsAppDelivery.findFirst({ where: { eventKey: "daily:" + date } }))) {
       if (provider() === "nexelt") {
         const counts = await loadNexeltDailyCounts();
+        if (counts.unknown > 0) {
+          console.warn("[whatsapp] daily report includes sites without confirmed UP/DOWN evidence", {
+            date, total: counts.total, up: counts.up, down: counts.down, unknown: counts.unknown,
+          });
+        }
         await enqueueWhatsApp(settings, "daily", date, dailyTemplateParams(counts));
       } else {
         const data = report ?? await (await import("./daily-report")).buildDailyReportData(undefined, timeZone);

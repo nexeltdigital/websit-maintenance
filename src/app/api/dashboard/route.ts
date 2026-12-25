@@ -16,6 +16,10 @@ export async function GET() {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const trendStart = new Date(now.getTime() - 29 * 86_400_000);
+    // Canonical monitored scope: authorized websites only. Dashboard and WhatsApp
+    // must use the same scope so totals match.
+    const siteWhere = { authorized: true } as const;
+    const issueSite = { website: siteWhere } as const;
 
     const [
       totalWebsites,
@@ -45,41 +49,42 @@ export async function GET() {
       openBugReports,
       recentClientFeedback,
     ] = await Promise.all([
-      prisma.website.count(),
-      prisma.website.groupBy({ by: ["status"], _count: { _all: true } }),
-      prisma.website.groupBy({ by: ["technology"], _count: { _all: true } }),
-      prisma.website.groupBy({ by: ["lastScanStatus"], _count: { _all: true } }),
-      prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] } } }),
+      prisma.website.count({ where: siteWhere }),
+      prisma.website.groupBy({ by: ["status"], where: siteWhere, _count: { _all: true } }),
+      prisma.website.groupBy({ by: ["technology"], where: siteWhere, _count: { _all: true } }),
+      prisma.website.groupBy({ by: ["lastScanStatus"], where: siteWhere, _count: { _all: true } }),
+      prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, ...issueSite } }),
       prisma.issue.groupBy({
         by: ["severity"],
-        where: { status: { in: ["OPEN", "IN_PROGRESS"] } },
+        where: { status: { in: ["OPEN", "IN_PROGRESS"] }, ...issueSite },
         _count: { _all: true },
       }),
-      prisma.issue.count({ where: { status: "FIXED", fixedAt: { gte: monthStart } } }),
-      prisma.website.aggregate({ _max: { lastScanAt: true } }),
-      prisma.website.aggregate({ _avg: { healthScore: true }, where: { healthScore: { not: null } } }),
+      prisma.issue.count({ where: { status: "FIXED", fixedAt: { gte: monthStart }, ...issueSite } }),
+      prisma.website.aggregate({ where: siteWhere, _max: { lastScanAt: true } }),
+      prisma.website.aggregate({ _avg: { healthScore: true }, where: { ...siteWhere, healthScore: { not: null } } }),
       prisma.scan.findMany({
-        where: { createdAt: { gte: trendStart }, status: { in: ["COMPLETED", "PARTIAL"] } },
+        where: { createdAt: { gte: trendStart }, status: { in: ["COMPLETED", "PARTIAL"] }, ...issueSite },
         select: { createdAt: true, performanceScore: true, healthScore: true, status: true },
         orderBy: { createdAt: "asc" },
       }),
       prisma.issue.findMany({
-        where: { status: "FIXED", fixedAt: { gte: trendStart } },
+        where: { status: "FIXED", fixedAt: { gte: trendStart }, ...issueSite },
         select: { fixedAt: true },
       }),
       prisma.issue.findMany({
-        where: { status: { in: ["OPEN", "IN_PROGRESS"] } },
+        where: { status: { in: ["OPEN", "IN_PROGRESS"] }, ...issueSite },
         include: { website: { select: { id: true, name: true, url: true, clientName: true } } },
         orderBy: [{ lastSeenAt: "desc" }],
         take: 8,
       }),
       prisma.scan.findMany({
+        where: issueSite,
         include: { website: { select: { id: true, name: true, clientName: true } } },
         orderBy: { createdAt: "desc" },
         take: 8,
       }),
       prisma.website.findMany({
-        where: { healthScore: { not: null } },
+        where: { ...siteWhere, healthScore: { not: null } },
         orderBy: { healthScore: "asc" },
         take: 6,
         select: {
@@ -98,22 +103,23 @@ export async function GET() {
       Promise.resolve(getAiConfigSummary()),
       prisma.notification.count({ where: { read: false } }),
       prisma.scan.findFirst({
-        where: { status: { in: ["COMPLETED", "PARTIAL"] } },
+        where: { status: { in: ["COMPLETED", "PARTIAL"] }, ...issueSite },
         orderBy: { createdAt: "desc" },
         select: { summary: true, createdAt: true, websiteId: true },
       }),
-      prisma.issue.count({ where: { reviewStatus: "NEEDS_REVIEW", status: { in: ["OPEN", "IN_PROGRESS"] } } }),
-      prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, occurrenceCount: { gte: 3 } } }),
-      prisma.issue.findMany({ where: { status: "FIXED", fixedAt: { not: null } }, select: { detectedAt: true, fixedAt: true }, take: 500, orderBy: { fixedAt: "desc" } }),
-      prisma.rumMetric.count({ where: { createdAt: { gte: trendStart } } }),
+      prisma.issue.count({ where: { reviewStatus: "NEEDS_REVIEW", status: { in: ["OPEN", "IN_PROGRESS"] }, ...issueSite } }),
+      prisma.issue.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, occurrenceCount: { gte: 3 }, ...issueSite } }),
+      prisma.issue.findMany({ where: { status: "FIXED", fixedAt: { not: null }, ...issueSite }, select: { detectedAt: true, fixedAt: true }, take: 500, orderBy: { fixedAt: "desc" } }),
+      prisma.rumMetric.count({ where: { createdAt: { gte: trendStart }, ...issueSite } }),
       prisma.feedbackResponse.findMany({
-        where: { createdAt: { gte: trendStart } },
+        where: { createdAt: { gte: trendStart }, ...issueSite },
         select: { score: true },
         take: 2000,
         orderBy: { createdAt: "desc" },
       }),
-      prisma.bugReport.count({ where: { status: "OPEN" } }),
+      prisma.bugReport.count({ where: { status: "OPEN", ...issueSite } }),
       prisma.feedbackResponse.findMany({
+        where: issueSite,
         orderBy: { createdAt: "desc" },
         take: 5,
         select: {
